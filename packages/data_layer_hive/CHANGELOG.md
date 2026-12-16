@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.5+1
+
+- Renames `skills/` directories and `SKILL.md` names to include the package prefix for `pkg:skills` (`skills get`) downloading.
+
 ## 0.0.5
 
 - Matches pkg:data_layer version 0.0.9 by renaming `delete` to `deleteItem` and by adding `deleteItems`
