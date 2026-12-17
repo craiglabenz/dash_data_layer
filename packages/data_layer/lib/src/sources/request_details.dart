@@ -58,6 +58,7 @@ typedef CacheKey = String;
 class RequestDetails extends Equatable {
   /// {@macro RequestDetails}
   RequestDetails({
+    this.allowExpired,
     this.filter,
     this.forceInsert = false,
     this.requestType = defaultRequestType,
@@ -72,7 +73,9 @@ class RequestDetails extends Equatable {
     Filter? filter,
     Pagination? pagination,
     bool shouldRetry = true,
+    bool? allowExpired,
   }) => RequestDetails(
+    allowExpired: allowExpired,
     requestType: requestType,
     filter: filter,
     pagination: pagination,
@@ -116,6 +119,7 @@ class RequestDetails extends Equatable {
 
   /// Serializes this request information to send to the server.
   factory RequestDetails.fromJson(Json data) => RequestDetails(
+    allowExpired: data['allowExpired'] as bool?,
     filter: data['filter'] != null
         ? Filter.fromJson(data['filter']! as Json)
         : null,
@@ -134,6 +138,7 @@ class RequestDetails extends Equatable {
 
   /// Serializes this request information to send to the server.
   Json toJson() => <String, Object?>{
+    'allowExpired': allowExpired,
     'forceInsert': forceInsert,
     'filter': filter?.toJson(),
     'pagination': pagination?.toJson(),
@@ -141,6 +146,13 @@ class RequestDetails extends Equatable {
     'shouldRetry': shouldRetry,
     'ttl': ttl?.inMicroseconds,
   };
+
+  /// Whether expired local cache entries may be returned as a fallback when
+  /// remote sources fail or the device is offline.
+  ///
+  /// When `null` (the default), [SourceList] falls back to its own
+  /// `allowExpiredByDefault` policy.
+  final bool? allowExpired;
 
   /// Tells sources, especially remote sources, to insert this data even though
   /// it may already have an Id. This can be paired with [CreationBindings]
@@ -177,6 +189,7 @@ class RequestDetails extends Equatable {
 
   @override
   List<Object?> get props => [
+    allowExpired,
     forceInsert,
     requestType,
     filter?.hashCode,
@@ -233,7 +246,8 @@ class RequestDetails extends Equatable {
   ///
   /// [shouldRetry] is also not copied, as that has no impact on local
   /// operations.
-  RequestDetails localCopy() => RequestDetails(
+  RequestDetails localCopy({bool? allowExpired}) => RequestDetails(
+    allowExpired: allowExpired ?? this.allowExpired,
     forceInsert: forceInsert,
     requestType: .local,
     pagination: pagination,
@@ -244,7 +258,8 @@ class RequestDetails extends Equatable {
   @override
   String toString() =>
       'RequestDetails(requestType: $requestType, forceInsert: $forceInsert, '
-      'filter: $filter, pagination: $pagination, ttl: $ttl)';
+      'allowExpired: $allowExpired, filter: $filter, pagination: $pagination, '
+      'ttl: $ttl)';
 
   /// Asserts that this instane [isEmpty]. The lone string parameter is useful
   /// for easily seeing where this assertion was called.

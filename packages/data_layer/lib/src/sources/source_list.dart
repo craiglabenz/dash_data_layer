@@ -30,6 +30,7 @@ class SourceList<T> extends DataContract<T>
     required this.bindings,
     this.connectivityService,
     this.retryPolicy,
+    this.allowExpiredByDefault = false,
     DateTime Function()? getTime,
   }) : _getTime = getTime {
     assert(
@@ -90,6 +91,49 @@ class SourceList<T> extends DataContract<T>
   /// Retry policy for this [SourceList]. If this is supplied, then operations
   /// which fail due to connectivity or server issues can be retried.
   final RetryPolicy<T>? retryPolicy;
+
+  /// Default policy for whether expired local cache entries may be returned as
+  /// a fallback when remote sources fail or the device is offline.
+  ///
+  /// Individual operations can override this via [RequestDetails.allowExpired].
+  final bool allowExpiredByDefault;
+
+  bool _shouldAllowExpired(RequestDetails details) =>
+      details.allowExpired ?? allowExpiredByDefault;
+
+  /// Prepares an [Operation] for the first pass (the normal "fresh local, then
+  /// remote" pass).
+  ///
+  /// When a caller sets `RequestDetails.allowExpired = true`, they are asking
+  /// for expired local data *only as a fallback* if remote sources fail or the
+  /// device is offline — not to skip fresh remote fetches when online. Because
+  /// [LocalSource] honors `operation.details.allowExpired` directly, passing
+  /// `allowExpired: true` into a [LocalSource] during the first pass would
+  /// cause it to return stale cached items immediately and never hit the remote
+  /// source.
+  ///
+  /// This helper strips `allowExpired` to `false` for [LocalSource]s during the
+  /// first pass so only fresh items satisfy it, reserving expired cache reads
+  /// for the second-pass fallback methods.
+  Operation<T> _firstPassOperation<O extends Operation<T>>(
+    Source<T> source,
+    O operation,
+  ) {
+    if (source is LocalSource<T> && operation.details.allowExpired == true) {
+      return operation.copyWith(
+        details: RequestDetails(
+          allowExpired: false,
+          filter: operation.details.filter,
+          forceInsert: operation.details.forceInsert,
+          requestType: operation.details.requestType,
+          pagination: operation.details.pagination,
+          shouldRetry: operation.details.shouldRetry,
+          ttl: operation.details.ttl,
+        ),
+      );
+    }
+    return operation;
+  }
 
   final Logger _log = Logger('SourceList<$T>');
 
@@ -352,9 +396,16 @@ class SourceList<T> extends DataContract<T>
     try {
       await checkConnectivity(operation.details);
     } on NoConnectivityException {
-      _log.fine('Device is offline, storing $operation for retry');
-      await retryPolicy!.storeOperationForRetry(operation, .connectivity);
-      return connectivityFailureBuilder();
+      if (_shouldAllowExpired(operation.details)) {
+        _log.fine(
+          'Device is offline, attempting expired local cache fallback for '
+          '$operation',
+        );
+      } else {
+        _log.fine('Device is offline, storing $operation for retry');
+        await retryPolicy!.storeOperationForRetry(operation, .connectivity);
+        return connectivityFailureBuilder();
+      }
     }
     final result = await fn();
     bool shouldRetry = false;
@@ -413,7 +464,17 @@ class SourceList<T> extends DataContract<T>
         continue;
       }
       final source = ms.source;
-      final sourceResult = await source.getById(operation);
+      if (source.sourceType == SourceType.remote &&
+          connectivityService != null &&
+          !await connectivityService!.isConnected) {
+        return _getByIdExpiredFallback(
+          operation,
+          ReadFailure<T>(.connectivity, 'The device is offline.'),
+        );
+      }
+      final sourceResult = await source.getById(
+        _firstPassOperation(source, operation) as ReadOperation<T>,
+      );
 
       switch (sourceResult) {
         case ReadSuccess(:final item):
@@ -432,10 +493,49 @@ class SourceList<T> extends DataContract<T>
           }
           emptySources.add(source);
         case ReadFailure<T>():
-          return sourceResult;
+          return _getByIdExpiredFallback(operation, sourceResult);
       }
     }
     return ReadSuccess<T>(null, details: operation.details);
+  }
+
+  Future<ReadResult<T>> _getByIdExpiredFallback(
+    ReadOperation<T> operation,
+    ReadFailure<T> failure,
+  ) async {
+    // Respect the effective policy (per-request override or SourceList
+    // default); if expired fallback is disabled, surface the original failure.
+    if (!_shouldAllowExpired(operation.details)) {
+      return failure;
+    }
+
+    // Build a local-only copy with `allowExpired: true` so LocalSource skips
+    // its TTL freshness check while keeping the rest of the request intact.
+    final fallbackOp = operation.copyWith(
+      details: operation.details.localCopy(allowExpired: true),
+    );
+
+    // Query all LocalSources directly (ignoring RequestType.refresh, which
+    // skipped local sources on the first pass) in priority order until one
+    // yields an expired item.
+    for (final source in sources.whereType<LocalSource<T>>()) {
+      if (!source.supports(operation.type)) continue;
+      final result = await source.getById(fallbackOp);
+      if (result is ReadSuccess<T> && result.item != null) {
+        // Restore the caller's original RequestDetails and flag `isStale: true`
+        // so the UI knows this came from expired fallback storage.
+        return ReadSuccess<T>(
+          result.item,
+          details: operation.details,
+          isStale: true,
+        );
+      }
+    }
+
+    // No expired copy existed either; return the original failure rather than
+    // ReadSuccess(null) so the caller knows the request failed offline/remotely
+    // instead of assuming the item does not exist.
+    return failure;
   }
 
   @override
@@ -469,13 +569,29 @@ class SourceList<T> extends DataContract<T>
         pastSources.add(ms.source);
         continue;
       }
+      if (ms.source.sourceType == SourceType.remote &&
+          connectivityService != null &&
+          !await connectivityService!.isConnected) {
+        return _getByIdsExpiredFallback(
+          operation,
+          items,
+          missingIds,
+          ReadListFailure<T>(.connectivity, 'The device is offline.'),
+        );
+      }
       final sourceResult = await ms.source.getByIds(
-        operation.copyWith(itemIds: missingIds),
+        _firstPassOperation(ms.source, operation.copyWith(itemIds: missingIds))
+            as ReadByIdsOperation<T>,
       );
 
       switch (sourceResult) {
         case ReadListFailure<T>():
-          return sourceResult;
+          return _getByIdsExpiredFallback(
+            operation,
+            items,
+            missingIds,
+            sourceResult,
+          );
         case ReadListSuccess<T>():
           items.addAll(sourceResult.itemsMap);
           // Mark which sources needs which items
@@ -523,6 +639,49 @@ class SourceList<T> extends DataContract<T>
     return ReadListResult<T>.fromMap(items, operation.details, missingIds);
   }
 
+  Future<ReadListResult<T>> _getByIdsExpiredFallback(
+    ReadByIdsOperation<T> operation,
+    Map<String, T> freshItems,
+    Set<String> missingIds,
+    ReadListFailure<T> failure,
+  ) async {
+    if (!_shouldAllowExpired(operation.details)) {
+      return failure;
+    }
+    final mergedItems = Map<String, T>.from(freshItems);
+    var remainingMissing = Set<String>.from(missingIds);
+    var recoveredAny = false;
+
+    for (final source in sources.whereType<LocalSource<T>>()) {
+      if (remainingMissing.isEmpty) break;
+      if (!source.supports(operation.type)) continue;
+
+      final result = await source.getByIds(
+        operation.copyWith(
+          itemIds: remainingMissing,
+          details: operation.details.localCopy(allowExpired: true),
+        ),
+      );
+      if (result is ReadListSuccess<T> && result.itemsMap.isNotEmpty) {
+        recoveredAny = true;
+        mergedItems.addAll(result.itemsMap);
+        remainingMissing = remainingMissing
+            .where((id) => !mergedItems.containsKey(id))
+            .toSet();
+      }
+    }
+
+    if (!recoveredAny) {
+      return failure;
+    }
+    return ReadListResult<T>.fromMap(
+      mergedItems,
+      operation.details,
+      remainingMissing,
+      isStale: true,
+    );
+  }
+
   @override
   Future<ReadListResult<T>> getItems(ReadListOperation<T> operation) async {
     return _guarded<ReadListResult<T>>(
@@ -540,7 +699,18 @@ class SourceList<T> extends DataContract<T>
         continue;
       }
 
-      final sourceResult = await ms.source.getItems(operation);
+      if (ms.source.sourceType == SourceType.remote &&
+          connectivityService != null &&
+          !await connectivityService!.isConnected) {
+        return _getItemsExpiredFallback(
+          operation,
+          ReadListFailure<T>(.connectivity, 'The device is offline.'),
+        );
+      }
+
+      final sourceResult = await ms.source.getItems(
+        _firstPassOperation(ms.source, operation) as ReadListOperation<T>,
+      );
 
       switch (sourceResult) {
         case ReadListSuccess<T>():
@@ -565,7 +735,7 @@ class SourceList<T> extends DataContract<T>
             emptySources.add(ms.source);
           }
         case ReadListFailure<T>():
-          return sourceResult;
+          return _getItemsExpiredFallback(operation, sourceResult);
       }
     }
 
@@ -591,6 +761,32 @@ class SourceList<T> extends DataContract<T>
       {},
       bindings.getId,
     );
+  }
+
+  Future<ReadListResult<T>> _getItemsExpiredFallback(
+    ReadListOperation<T> operation,
+    ReadListFailure<T> failure,
+  ) async {
+    if (!_shouldAllowExpired(operation.details)) {
+      return failure;
+    }
+    final fallbackOp = operation.copyWith(
+      details: operation.details.localCopy(allowExpired: true),
+    );
+    for (final source in sources.whereType<LocalSource<T>>()) {
+      if (!source.supports(operation.type)) continue;
+      final result = await source.getItems(fallbackOp);
+      if (result is ReadListSuccess<T> && result.items.isNotEmpty) {
+        return ReadListResult<T>.fromList(
+          result.items,
+          operation.details,
+          {},
+          bindings.getId,
+          isStale: true,
+        );
+      }
+    }
+    return failure;
   }
 
   @override

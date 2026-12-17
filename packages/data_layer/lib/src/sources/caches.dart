@@ -74,7 +74,10 @@ class ExpiringCache<T> extends SourceCache<T> {
       expiresAt == null || !expiresAt.difference(_now()).isNegative;
 
   @override
-  Future<T?> read(String key) async {
+  Future<T?> read(String key, {bool allowExpired = false}) async {
+    if (allowExpired) {
+      return _cache.read(key);
+    }
     final expiresAt = await _cacheExpiryTimes.read(key);
     if (_expiryIsFresh(expiresAt)) {
       return _cache.read(key);
@@ -83,7 +86,10 @@ class ExpiringCache<T> extends SourceCache<T> {
   }
 
   @override
-  Future<Map<String, T>> readAll() async {
+  Future<Map<String, T>> readAll({bool allowExpired = false}) async {
+    if (allowExpired) {
+      return _cache.readAll();
+    }
     final expirationDates = await _cacheExpiryTimes.readAll();
     final allItems = await _cache.readAll();
     final stillValidItems = <String, T>{};
@@ -96,7 +102,13 @@ class ExpiringCache<T> extends SourceCache<T> {
   }
 
   @override
-  Future<Map<String, T>> multiRead(Set<String> keys) async {
+  Future<Map<String, T>> multiRead(
+    Set<String> keys, {
+    bool allowExpired = false,
+  }) async {
+    if (allowExpired) {
+      return _cache.multiRead(keys);
+    }
     final expirationDates = await _cacheExpiryTimes.multiRead(keys);
 
     final stillValidKeys = <String>{};

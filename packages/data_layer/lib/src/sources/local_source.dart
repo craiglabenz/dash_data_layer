@@ -146,8 +146,9 @@ class LocalSource<T> extends Source<T> {
   @override
   Future<ReadResult<T>> getById(ReadOperation<T> operation) async {
     operation.details.assertEmpty('LocalSource<$T>.getById');
+    final allowExpired = operation.details.allowExpired ?? false;
     return ReadSuccess<T>(
-      await _itemsCache.read(operation.itemId),
+      await _itemsCache.read(operation.itemId, allowExpired: allowExpired),
       details: operation.details,
     );
   }
@@ -155,7 +156,11 @@ class LocalSource<T> extends Source<T> {
   @override
   Future<ReadListResult<T>> getByIds(ReadByIdsOperation<T> operation) async {
     operation.details.assertEmpty('LocalSource<$T>.getByIds');
-    final items = await _itemsCache.multiRead(operation.itemIds);
+    final allowExpired = operation.details.allowExpired ?? false;
+    final items = await _itemsCache.multiRead(
+      operation.itemIds,
+      allowExpired: allowExpired,
+    );
     final foundItemIds = items.keys.toSet();
     final missingItemIds = operation.itemIds.difference(foundItemIds);
     return ReadListResult<T>.fromMap(
@@ -167,9 +172,10 @@ class LocalSource<T> extends Source<T> {
 
   @override
   Future<ReadListResult<T>> getItems(ReadListOperation<T> operation) async {
+    final allowExpired = operation.details.allowExpired ?? false;
     Set<String>? ids;
     if (operation.details.requestType == .allLocal) {
-      final allItems = await _itemsCache.readAll();
+      final allItems = await _itemsCache.readAll(allowExpired: allowExpired);
       return ReadListResult.fromMap(
         allItems,
         operation.details,
@@ -177,7 +183,10 @@ class LocalSource<T> extends Source<T> {
       );
     }
 
-    ids = await _requestCache.read(operation.details.cacheKey);
+    ids = await _requestCache.read(
+      operation.details.cacheKey,
+      allowExpired: allowExpired,
+    );
     _log.finest(
       'Getting items for ${operation.details.cacheKey}. Found Ids $ids',
     );
@@ -190,7 +199,7 @@ class LocalSource<T> extends Source<T> {
     );
 
     final items = ids != null
-        ? await _itemsCache.multiRead(ids)
+        ? await _itemsCache.multiRead(ids, allowExpired: allowExpired)
         : <String, T>{};
 
     return ReadListResult.fromMap(items, operation.details, <String>{});

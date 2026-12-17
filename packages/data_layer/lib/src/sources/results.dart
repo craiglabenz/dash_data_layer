@@ -202,6 +202,7 @@ sealed class ReadResult<T> with _$ReadResult<T> {
   const factory ReadResult.success(
     T? item, {
     required RequestDetails details,
+    @Default(false) bool isStale,
   }) = ReadSuccess;
 
   /// {@macro RequestFailure}
@@ -265,6 +266,7 @@ sealed class ReadListResult<T> with _$ReadListResult<T> {
     required Map<String, T> itemsMap,
     required Set<String> missingItemIds,
     required RequestDetails details,
+    @Default(false) bool isStale,
   }) = ReadListSuccess;
 
   const ReadListResult._();
@@ -273,12 +275,14 @@ sealed class ReadListResult<T> with _$ReadListResult<T> {
   factory ReadListResult.fromMap(
     Map<String, T> map,
     RequestDetails details,
-    Set<String> missingItemIds,
-  ) => ReadListSuccess(
+    Set<String> missingItemIds, {
+    bool isStale = false,
+  }) => ReadListSuccess(
     items: map.values.toList(),
     itemsMap: map,
     missingItemIds: missingItemIds,
     details: details,
+    isStale: isStale,
   );
 
   /// List-friendly constructor.
@@ -286,8 +290,9 @@ sealed class ReadListResult<T> with _$ReadListResult<T> {
     Iterable<T> items,
     RequestDetails details,
     Set<String> missingItemIds,
-    String? Function(T) getId,
-  ) {
+    String? Function(T) getId, {
+    bool isStale = false,
+  }) {
     final map = <String, T>{};
     for (final item in items) {
       map[getId(item)!] = item;
@@ -297,6 +302,7 @@ sealed class ReadListResult<T> with _$ReadListResult<T> {
       itemsMap: map,
       details: details,
       missingItemIds: missingItemIds,
+      isStale: isStale,
     );
   }
 

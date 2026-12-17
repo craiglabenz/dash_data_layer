@@ -662,6 +662,37 @@ Your state management will not automatically be made aware of expired data when 
 
 If you know you always want to cache data for a limited period if time, you can supply a `ttl` value to the `LocalSource` itself, instead of each `RequestDetails` object. Note that a `ttl` value attached to a `RequestDetails` object will override any `ttl` value attached to the `LocalSource`, only for that cache write.
 
+#### Stale-while-offline fallback (`allowExpired`)
+
+By default, expired local cache entries are not returned (`allowExpiredByDefault: false`). However, if a user launches your app offline (e.g., in airplane mode) or a remote source fails after a record's `ttl` has elapsed, you can opt into returning stale cached data instead of failing with nothing:
+
+1. **Enable globally on `SourceList`** via `allowExpiredByDefault: true`:
+   ```dart
+   final postRepository = PostRepository(
+     SourceList<Post>(
+       bindings: postBindings,
+       connectivityService: connectivityService,
+       allowExpiredByDefault: true,
+       sources: [
+         LocalMemorySource<Post>(ttl: const Duration(minutes: 5)),
+         RestSource<Post>(...),
+       ],
+     ),
+   );
+   ```
+2. **Or opt in per request** via `RequestDetails.read(allowExpired: true)`.
+3. **Check `isStale` on the result** (`ReadSuccess.isStale` / `ReadListSuccess.isStale`) if your UI wants to show an "Offline — showing cached data" indicator.
+
+When online, `SourceList` still attempts a fresh remote fetch first (even if `allowExpired` is `true`), only falling back to expired local entries if the device is offline or the remote request fails.
+
+**Disabling stale data for sensitive requests:** If stale data is unacceptable for a specific read (e.g., account balances, permissions, or live inventory) and the app should fail/show empty when offline instead, either keep `allowExpiredByDefault: false` on your `SourceList` or explicitly override it per request:
+
+```dart
+final result = await postRepository.getItems(
+  details: RequestDetails.read(allowExpired: false),
+);
+```
+
 ### Cleaning up disappearing data
 
 Consider the following situation. First, you fetch a list of records from the server and cache them locally.

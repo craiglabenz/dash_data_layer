@@ -831,6 +831,245 @@ void main() {
       expect(item, equals(fred));
     });
   });
+
+  group('SourceList with allowExpired should', () {
+    SourceList<TestModel> buildOfflineSourceList({
+      required RequestDelegate delegate,
+      bool isConnected = false,
+      bool allowExpiredByDefault = false,
+      bool withRetryPolicy = false,
+    }) {
+      return SourceList<TestModel>(
+        sources: <Source<TestModel>>[
+          LocalMemorySource<TestModel>(bindings: TestModel.bindings),
+          RestSource<TestModel>(
+            bindings: TestModel.bindings,
+            getDetailUrl: (id) => ApiUrl(path: 'test/$id'),
+            getListUrl: () => const ApiUrl(path: 'test/'),
+            restApi: RestApi(
+              apiBaseUrl: 'https://fake.com',
+              headersBuilder: () => requestHeaders,
+              delegate: delegate,
+            ),
+            timer: TestFriendlyTimer(),
+          ),
+        ],
+        bindings: TestModel.bindings,
+        connectivityService: FakeConnectivityService(isConnected),
+        retryPolicy: withRetryPolicy
+            ? DefaultRetryPolicy<TestModel>(maxRetries: 1)
+            : null,
+        allowExpiredByDefault: allowExpiredByDefault,
+        getTime: _now,
+      );
+    }
+
+    test(
+      'return expired item with isStale=true in getById when offline',
+      () async {
+        final sl = buildOfflineSourceList(
+          delegate: getRequestDelegate([errorBody], statusCode: 500),
+          withRetryPolicy: true,
+        );
+
+        await sl.setItem(
+          gwo(fred, RequestDetails(requestType: .local, ttl: .zero)),
+        );
+
+        final result = await sl.getById(
+          gro(fred.id!, RequestDetails.read(allowExpired: true)),
+        );
+        final success = result.getOrRaise();
+        expect(success.item, equals(fred));
+        expect(success.isStale, isTrue);
+      },
+    );
+
+    test(
+      'return ReadFailure in getById when offline and allowExpired is false',
+      () async {
+        final sl = buildOfflineSourceList(
+          delegate: getRequestDelegate([errorBody], statusCode: 500),
+          withRetryPolicy: true,
+        );
+
+        await sl.setItem(
+          gwo(fred, RequestDetails(requestType: .local, ttl: .zero)),
+        );
+
+        final result = await sl.getById(
+          gro(fred.id!, RequestDetails.read(allowExpired: false)),
+        );
+        expect(result, isA<ReadFailure<TestModel>>());
+        expect(result.errorOrRaise().reason, FailureReason.connectivity);
+      },
+    );
+
+    test(
+      'fallback to expired items on remote serverError and badRequest',
+      () async {
+        for (final statusCode in [500, 400]) {
+          final sl = buildOfflineSourceList(
+            delegate: getRequestDelegate([errorBody], statusCode: statusCode),
+            isConnected: true,
+          );
+
+          await sl.setItems(
+            gwlo([fred], RequestDetails(requestType: .local, ttl: .zero)),
+          );
+
+          final result = await sl.getItems(
+            grlo(RequestDetails.read(allowExpired: true)),
+          );
+          final success = result.getOrRaise();
+          expect(success.items, equals([fred]));
+          expect(success.isStale, isTrue);
+        }
+      },
+    );
+
+    test(
+      'return ReadFailure when offline, allowExpired is true, and cache empty',
+      () async {
+        final sl = buildOfflineSourceList(
+          delegate: getRequestDelegate([errorBody], statusCode: 500),
+          withRetryPolicy: true,
+        );
+
+        final result = await sl.getById(
+          gro(fred.id!, RequestDetails.read(allowExpired: true)),
+        );
+        expect(result, isA<ReadFailure<TestModel>>());
+        expect(result.errorOrRaise().reason, FailureReason.connectivity);
+      },
+    );
+
+    test(
+      'merge fresh and expired items in getByIds when offline',
+      () async {
+        final sl = buildOfflineSourceList(
+          delegate: getRequestDelegate([errorBody], statusCode: 500),
+          withRetryPolicy: true,
+        );
+
+        // Expired Fred
+        await sl.setItem(
+          gwo(fred, RequestDetails(requestType: .local, ttl: .zero)),
+        );
+        // Fresh Flintstone
+        await sl.setItem(
+          gwo(
+            flintstone,
+            RequestDetails(requestType: .local, ttl: const Duration(days: 1)),
+          ),
+        );
+
+        final result = await sl.getByIds(
+          grido(
+            {fred.id!, flintstone.id!, 'missing-id'},
+            RequestDetails.read(allowExpired: true),
+          ),
+        );
+        final success = result.getOrRaise();
+        expect(success.items, containsAll([fred, flintstone]));
+        expect(success.missingItemIds, equals({'missing-id'}));
+        expect(success.isStale, isTrue);
+      },
+    );
+
+    test(
+      'return expired items with isStale=true in getItems when offline',
+      () async {
+        final sl = buildOfflineSourceList(
+          delegate: getRequestDelegate([errorBody], statusCode: 500),
+          withRetryPolicy: true,
+        );
+
+        await sl.setItems(
+          gwlo([fred], RequestDetails(requestType: .local, ttl: .zero)),
+        );
+
+        final result = await sl.getItems(
+          grlo(RequestDetails.read(allowExpired: true)),
+        );
+        final success = result.getOrRaise();
+        expect(success.items, equals([fred]));
+        expect(success.isStale, isTrue);
+      },
+    );
+
+    test(
+      'fallback to expired local items on RequestType.refresh when offline',
+      () async {
+        final sl = buildOfflineSourceList(
+          delegate: getRequestDelegate([errorBody], statusCode: 500),
+          withRetryPolicy: true,
+        );
+
+        await sl.setItems(
+          gwlo([fred], RequestDetails(requestType: .local, ttl: .zero)),
+        );
+
+        final result = await sl.getItems(
+          grlo(
+            RequestDetails.read(
+              requestType: .refresh,
+              allowExpired: true,
+            ),
+          ),
+        );
+        final success = result.getOrRaise();
+        expect(success.items, equals([fred]));
+        expect(success.isStale, isTrue);
+      },
+    );
+
+    test(
+      'respect SourceList.allowExpiredByDefault and per-request overrides',
+      () async {
+        final sl = buildOfflineSourceList(
+          delegate: getRequestDelegate([errorBody], statusCode: 500),
+          allowExpiredByDefault: true,
+          withRetryPolicy: true,
+        );
+
+        await sl.setItems(
+          gwlo([fred], RequestDetails(requestType: .local, ttl: .zero)),
+        );
+
+        // Inherit SourceList.allowExpiredByDefault (true)
+        final inherited = await sl.getItems(grlo(RequestDetails.read()));
+        expect(inherited.getOrRaise().items, equals([fred]));
+        expect(inherited.getOrRaise().isStale, isTrue);
+
+        // Explicit override to false
+        final overridden = await sl.getItems(
+          grlo(RequestDetails.read(allowExpired: false)),
+        );
+        expect(overridden, isA<ReadListFailure<TestModel>>());
+      },
+    );
+
+    test(
+      'fetch fresh remote data with isStale=false when online',
+      () async {
+        final sl = buildOfflineSourceList(
+          delegate: getRequestDelegate([listResponseBody]),
+          isConnected: true,
+          allowExpiredByDefault: true,
+        );
+
+        await sl.setItems(
+          gwlo([flintstone], RequestDetails(requestType: .local, ttl: .zero)),
+        );
+
+        final result = await sl.getItems(grlo(RequestDetails.read()));
+        final success = result.getOrRaise();
+        expect(success.items, equals([fred]));
+        expect(success.isStale, isFalse);
+      },
+    );
+  });
 }
 
 Future<void> hasCached(

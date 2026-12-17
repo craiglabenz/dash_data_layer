@@ -1005,10 +1005,10 @@ return failure(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( T? item,  RequestDetails details)?  success,TResult Function( FailureReason reason,  String message)?  failure,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( T? item,  RequestDetails details,  bool isStale)?  success,TResult Function( FailureReason reason,  String message)?  failure,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case ReadSuccess() when success != null:
-return success(_that.item,_that.details);case ReadFailure() when failure != null:
+return success(_that.item,_that.details,_that.isStale);case ReadFailure() when failure != null:
 return failure(_that.reason,_that.message);case _:
   return orElse();
 
@@ -1027,10 +1027,10 @@ return failure(_that.reason,_that.message);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( T? item,  RequestDetails details)  success,required TResult Function( FailureReason reason,  String message)  failure,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( T? item,  RequestDetails details,  bool isStale)  success,required TResult Function( FailureReason reason,  String message)  failure,}) {final _that = this;
 switch (_that) {
 case ReadSuccess():
-return success(_that.item,_that.details);case ReadFailure():
+return success(_that.item,_that.details,_that.isStale);case ReadFailure():
 return failure(_that.reason,_that.message);}
 }
 /// A variant of `when` that fallback to returning `null`
@@ -1045,10 +1045,10 @@ return failure(_that.reason,_that.message);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( T? item,  RequestDetails details)?  success,TResult? Function( FailureReason reason,  String message)?  failure,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( T? item,  RequestDetails details,  bool isStale)?  success,TResult? Function( FailureReason reason,  String message)?  failure,}) {final _that = this;
 switch (_that) {
 case ReadSuccess() when success != null:
-return success(_that.item,_that.details);case ReadFailure() when failure != null:
+return success(_that.item,_that.details,_that.isStale);case ReadFailure() when failure != null:
 return failure(_that.reason,_that.message);case _:
   return null;
 
@@ -1061,11 +1061,12 @@ return failure(_that.reason,_that.message);case _:
 
 
 class ReadSuccess<T> extends ReadResult<T> {
-  const ReadSuccess(this.item, {required this.details}): super._();
+  const ReadSuccess(this.item, {required this.details, this.isStale = false}): super._();
   
 
  final  T? item;
  final  RequestDetails details;
+@JsonKey() final  bool isStale;
 
 /// Create a copy of ReadResult
 /// with the given fields replaced by the non-null parameter values.
@@ -1077,16 +1078,16 @@ $ReadSuccessCopyWith<T, ReadSuccess<T>> get copyWith => _$ReadSuccessCopyWithImp
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ReadSuccess<T>&&const DeepCollectionEquality().equals(other.item, item)&&(identical(other.details, details) || other.details == details));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ReadSuccess<T>&&const DeepCollectionEquality().equals(other.item, item)&&(identical(other.details, details) || other.details == details)&&(identical(other.isStale, isStale) || other.isStale == isStale));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(item),details);
+int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(item),details,isStale);
 
 @override
 String toString() {
-  return 'ReadResult<$T>.success(item: $item, details: $details)';
+  return 'ReadResult<$T>.success(item: $item, details: $details, isStale: $isStale)';
 }
 
 
@@ -1097,7 +1098,7 @@ abstract mixin class $ReadSuccessCopyWith<T,$Res> implements $ReadResultCopyWith
   factory $ReadSuccessCopyWith(ReadSuccess<T> value, $Res Function(ReadSuccess<T>) _then) = _$ReadSuccessCopyWithImpl;
 @useResult
 $Res call({
- T? item, RequestDetails details
+ T? item, RequestDetails details, bool isStale
 });
 
 
@@ -1114,11 +1115,12 @@ class _$ReadSuccessCopyWithImpl<T,$Res>
 
 /// Create a copy of ReadResult
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? item = freezed,Object? details = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? item = freezed,Object? details = null,Object? isStale = null,}) {
   return _then(ReadSuccess<T>(
 freezed == item ? _self.item : item // ignore: cast_nullable_to_non_nullable
 as T?,details: null == details ? _self.details : details // ignore: cast_nullable_to_non_nullable
-as RequestDetails,
+as RequestDetails,isStale: null == isStale ? _self.isStale : isStale // ignore: cast_nullable_to_non_nullable
+as bool,
   ));
 }
 
@@ -1301,10 +1303,10 @@ return failure(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( Iterable<T> items,  Map<String, T> itemsMap,  Set<String> missingItemIds,  RequestDetails details)?  $default,{TResult Function( FailureReason reason,  String message)?  failure,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( Iterable<T> items,  Map<String, T> itemsMap,  Set<String> missingItemIds,  RequestDetails details,  bool isStale)?  $default,{TResult Function( FailureReason reason,  String message)?  failure,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case ReadListSuccess() when $default != null:
-return $default(_that.items,_that.itemsMap,_that.missingItemIds,_that.details);case ReadListFailure() when failure != null:
+return $default(_that.items,_that.itemsMap,_that.missingItemIds,_that.details,_that.isStale);case ReadListFailure() when failure != null:
 return failure(_that.reason,_that.message);case _:
   return orElse();
 
@@ -1323,10 +1325,10 @@ return failure(_that.reason,_that.message);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( Iterable<T> items,  Map<String, T> itemsMap,  Set<String> missingItemIds,  RequestDetails details)  $default,{required TResult Function( FailureReason reason,  String message)  failure,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( Iterable<T> items,  Map<String, T> itemsMap,  Set<String> missingItemIds,  RequestDetails details,  bool isStale)  $default,{required TResult Function( FailureReason reason,  String message)  failure,}) {final _that = this;
 switch (_that) {
 case ReadListSuccess():
-return $default(_that.items,_that.itemsMap,_that.missingItemIds,_that.details);case ReadListFailure():
+return $default(_that.items,_that.itemsMap,_that.missingItemIds,_that.details,_that.isStale);case ReadListFailure():
 return failure(_that.reason,_that.message);}
 }
 /// A variant of `when` that fallback to returning `null`
@@ -1341,10 +1343,10 @@ return failure(_that.reason,_that.message);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( Iterable<T> items,  Map<String, T> itemsMap,  Set<String> missingItemIds,  RequestDetails details)?  $default,{TResult? Function( FailureReason reason,  String message)?  failure,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( Iterable<T> items,  Map<String, T> itemsMap,  Set<String> missingItemIds,  RequestDetails details,  bool isStale)?  $default,{TResult? Function( FailureReason reason,  String message)?  failure,}) {final _that = this;
 switch (_that) {
 case ReadListSuccess() when $default != null:
-return $default(_that.items,_that.itemsMap,_that.missingItemIds,_that.details);case ReadListFailure() when failure != null:
+return $default(_that.items,_that.itemsMap,_that.missingItemIds,_that.details,_that.isStale);case ReadListFailure() when failure != null:
 return failure(_that.reason,_that.message);case _:
   return null;
 
@@ -1357,7 +1359,7 @@ return failure(_that.reason,_that.message);case _:
 
 
 class ReadListSuccess<T> extends ReadListResult<T> {
-  const ReadListSuccess({required this.items, required final  Map<String, T> itemsMap, required final  Set<String> missingItemIds, required this.details}): _itemsMap = itemsMap,_missingItemIds = missingItemIds,super._();
+  const ReadListSuccess({required this.items, required final  Map<String, T> itemsMap, required final  Set<String> missingItemIds, required this.details, this.isStale = false}): _itemsMap = itemsMap,_missingItemIds = missingItemIds,super._();
   
 
  final  Iterable<T> items;
@@ -1376,6 +1378,7 @@ class ReadListSuccess<T> extends ReadListResult<T> {
 }
 
  final  RequestDetails details;
+@JsonKey() final  bool isStale;
 
 /// Create a copy of ReadListResult
 /// with the given fields replaced by the non-null parameter values.
@@ -1387,16 +1390,16 @@ $ReadListSuccessCopyWith<T, ReadListSuccess<T>> get copyWith => _$ReadListSucces
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ReadListSuccess<T>&&const DeepCollectionEquality().equals(other.items, items)&&const DeepCollectionEquality().equals(other._itemsMap, _itemsMap)&&const DeepCollectionEquality().equals(other._missingItemIds, _missingItemIds)&&(identical(other.details, details) || other.details == details));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ReadListSuccess<T>&&const DeepCollectionEquality().equals(other.items, items)&&const DeepCollectionEquality().equals(other._itemsMap, _itemsMap)&&const DeepCollectionEquality().equals(other._missingItemIds, _missingItemIds)&&(identical(other.details, details) || other.details == details)&&(identical(other.isStale, isStale) || other.isStale == isStale));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(items),const DeepCollectionEquality().hash(_itemsMap),const DeepCollectionEquality().hash(_missingItemIds),details);
+int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(items),const DeepCollectionEquality().hash(_itemsMap),const DeepCollectionEquality().hash(_missingItemIds),details,isStale);
 
 @override
 String toString() {
-  return 'ReadListResult<$T>(items: $items, itemsMap: $itemsMap, missingItemIds: $missingItemIds, details: $details)';
+  return 'ReadListResult<$T>(items: $items, itemsMap: $itemsMap, missingItemIds: $missingItemIds, details: $details, isStale: $isStale)';
 }
 
 
@@ -1407,7 +1410,7 @@ abstract mixin class $ReadListSuccessCopyWith<T,$Res> implements $ReadListResult
   factory $ReadListSuccessCopyWith(ReadListSuccess<T> value, $Res Function(ReadListSuccess<T>) _then) = _$ReadListSuccessCopyWithImpl;
 @useResult
 $Res call({
- Iterable<T> items, Map<String, T> itemsMap, Set<String> missingItemIds, RequestDetails details
+ Iterable<T> items, Map<String, T> itemsMap, Set<String> missingItemIds, RequestDetails details, bool isStale
 });
 
 
@@ -1424,13 +1427,14 @@ class _$ReadListSuccessCopyWithImpl<T,$Res>
 
 /// Create a copy of ReadListResult
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? items = null,Object? itemsMap = null,Object? missingItemIds = null,Object? details = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? items = null,Object? itemsMap = null,Object? missingItemIds = null,Object? details = null,Object? isStale = null,}) {
   return _then(ReadListSuccess<T>(
 items: null == items ? _self.items : items // ignore: cast_nullable_to_non_nullable
 as Iterable<T>,itemsMap: null == itemsMap ? _self._itemsMap : itemsMap // ignore: cast_nullable_to_non_nullable
 as Map<String, T>,missingItemIds: null == missingItemIds ? _self._missingItemIds : missingItemIds // ignore: cast_nullable_to_non_nullable
 as Set<String>,details: null == details ? _self.details : details // ignore: cast_nullable_to_non_nullable
-as RequestDetails,
+as RequestDetails,isStale: null == isStale ? _self.isStale : isStale // ignore: cast_nullable_to_non_nullable
+as bool,
   ));
 }
 

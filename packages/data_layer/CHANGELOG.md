@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.10
+
+- Allows Repositories to optionally return stale data when offline through `allowExpiredByDefault` and `RequestDetails.allowExpired`.
+
 ## 0.0.9+1
 
 - Renames `skills/` directories and `SKILL.md` names to include the package prefix for `pkg:skills` (`skills get`) downloading.
