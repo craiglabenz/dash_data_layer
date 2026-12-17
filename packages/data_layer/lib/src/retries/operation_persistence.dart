@@ -35,6 +35,13 @@ abstract class OperationPersistence<T> {
 
   /// Releases all resources.
   Future<void> close();
+
+  /// Resolves when this persistence engine is initialized and ready.
+  Future<void> get ready => Future<void>.value();
+
+  /// Removes [operation] from persistence after it has succeeded or been
+  /// abandoned.
+  Future<void> markComplete(Operation<T> operation);
 }
 
 /// Lightweight in-memory persistence engine for failed operations. This is
@@ -67,10 +74,10 @@ class InMemoryOperationPersistence<T> implements OperationPersistence<T> {
   @override
   Future<void> schedule(Operation<T> operation, {Duration? maxWait}) async {
     Duration wait = Duration(
-      seconds: pow(2, operation.attemptNumber).toInt(),
+      seconds: pow(2, min(operation.attemptNumber, 30)).toInt(),
     );
 
-    if (maxWait != null && maxWait.inSeconds < wait.inSeconds) {
+    if (maxWait != null && maxWait < wait) {
       wait = maxWait;
     }
 
@@ -99,6 +106,17 @@ class InMemoryOperationPersistence<T> implements OperationPersistence<T> {
         .toList();
     _savedOperations.clear();
     return Future.value(savedOperationsCopy);
+  }
+
+  @override
+  Future<void> get ready => Future<void>.value();
+
+  @override
+  Future<void> markComplete(Operation<T> operation) async {
+    _savedOperations.removeWhere(
+      (op) => op.operationId == operation.operationId,
+    );
+    _scheduledOperations.remove(operation.operationId);
   }
 
   @override

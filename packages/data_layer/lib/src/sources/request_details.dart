@@ -315,7 +315,7 @@ class Pagination extends Equatable {
   factory Pagination.fromJson(Json data) => Pagination._(
     page: data['page'] as int?,
     pageSize: data['pageSize'] as int?,
-    cursor: data['cursor']! as String?,
+    cursor: data['cursor'] as String?,
   );
 
   /// Maximum number of records this data request should contain.

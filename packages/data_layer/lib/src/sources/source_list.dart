@@ -396,14 +396,16 @@ class SourceList<T> extends DataContract<T>
     try {
       await checkConnectivity(operation.details);
     } on NoConnectivityException {
-      if (_shouldAllowExpired(operation.details)) {
+      if (operation.isRead && _shouldAllowExpired(operation.details)) {
         _log.fine(
           'Device is offline, attempting expired local cache fallback for '
           '$operation',
         );
       } else {
-        _log.fine('Device is offline, storing $operation for retry');
-        await retryPolicy!.storeOperationForRetry(operation, .connectivity);
+        if (retryPolicy!.shouldRetry(operation, .connectivity)) {
+          _log.fine('Device is offline, storing $operation for retry');
+          await retryPolicy!.storeOperationForRetry(operation, .connectivity);
+        }
         return connectivityFailureBuilder();
       }
     }
@@ -414,7 +416,7 @@ class SourceList<T> extends DataContract<T>
     switch (result) {
       case ReadFailure<T>(:final reason) ||
           ReadListFailure<T>(:final reason) ||
-          WriteFailure<T>(:final reason) ||
+          WriteFailure<T?>(:final reason) ||
           WriteListFailure<T>(:final reason) ||
           DeleteFailure<T>(:final reason):
         shouldRetry = retryPolicy!.shouldRetry(operation, reason);
@@ -422,7 +424,7 @@ class SourceList<T> extends DataContract<T>
       //
       case ReadSuccess<T>() ||
           ReadListSuccess<T>() ||
-          WriteSuccess<T>() ||
+          WriteSuccess<T?>() ||
           WriteListSuccess<T>() ||
           DeleteSuccess<T>():
       // Capture these just to route unhandled results to the catch-all.
@@ -965,6 +967,9 @@ class SourceList<T> extends DataContract<T>
         futures.add((source as ReadinessMixin).ready);
       }
     }
+    if (retryPolicy != null) {
+      futures.add(retryPolicy!.ready);
+    }
     await Future.wait(futures);
     markReady(null);
   }
@@ -988,33 +993,62 @@ class SourceList<T> extends DataContract<T>
 
   Future<void> _onReconnected(List<Operation<T>> operations) async {
     _log.fine('Reconnected, retrying ${operations.length} operations');
-    operations.forEach(_retryOperation);
+    final sorted = [...operations]
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    for (final operation in sorted) {
+      await _retryOperation(operation);
+    }
   }
 
   Future<void> _retryOperation(Operation<T> operation) async {
+    final Object? result;
     switch (operation) {
       case ReadOperation<T>():
-        await getById(operation);
+        result = await getById(operation);
       case ReadListOperation<T>():
-        await getItems(operation);
+        result = await getItems(operation);
       case ReadByIdsOperation<T>():
-        await getByIds(operation);
+        result = await getByIds(operation);
       case WriteOperation<T>():
-        await setItem(operation);
+        result = await setItem(operation);
       case WriteListOperation<T>():
-        await setItems(operation);
+        result = await setItems(operation);
       case DeleteOperation<T>():
-        await deleteItem(operation);
+        result = await deleteItem(operation);
       case DeleteListOperation<T>():
-        await deleteItems(operation);
+        result = await deleteItems(operation);
       case SendMessageOperation<T>():
-        await sendMessage(operation);
+        result = await sendMessage(operation);
       case WatchOperation<T>():
         watch(operation);
+        result = null;
       case WatchListOperation<T>():
         watchList(operation);
+        result = null;
       case WatchByIdsOperation<T>():
         watchByIds(operation);
+        result = null;
+    }
+
+    if (retryPolicy == null) return;
+
+    final bool shouldClearFromPersistence = switch (result) {
+      ReadSuccess<T>() ||
+      ReadListSuccess<T>() ||
+      WriteSuccess<T?>() ||
+      WriteListSuccess<T>() ||
+      DeleteSuccess<T>() => true,
+      ReadFailure<T>(:final reason) ||
+      ReadListFailure<T>(:final reason) ||
+      WriteFailure<T?>(:final reason) ||
+      WriteListFailure<T>(:final reason) ||
+      DeleteFailure<T>(:final reason) =>
+        !retryPolicy!.shouldRetry(operation, reason),
+      _ => false,
+    };
+
+    if (shouldClearFromPersistence) {
+      await retryPolicy!.markComplete(operation);
     }
   }
 

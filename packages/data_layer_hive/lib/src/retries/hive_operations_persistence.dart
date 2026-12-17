@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:data_layer/data_layer.dart';
@@ -20,7 +21,12 @@ class HiveOperationsPersistence<T>
     required this.bindings,
     HiveInterface? hive,
     this.scheduler = const RealScheduler(),
-  }) : _hive = hive ?? Hive;
+    this.maxWait,
+    DateTime Function()? getTime,
+  }) : _hive = hive ?? Hive,
+       _getTime = getTime ?? DateTime.now {
+    initialize();
+  }
 
   /// Unique base name for the Hive boxes.
   ///
@@ -41,6 +47,11 @@ class HiveOperationsPersistence<T>
   /// Scheduler for retry timers.
   final Scheduler scheduler;
 
+  /// Optional maximum backoff wait duration applied when scheduling retries.
+  final Duration? maxWait;
+
+  final DateTime Function() _getTime;
+
   /// Persistence for failed operations which should not be rescheduled on
   /// account of the app having no reason to expect they will magically succeed
   /// at an arbitrary point in the future. Instead of being scheduled, these
@@ -49,11 +60,11 @@ class HiveOperationsPersistence<T>
   /// In practice, this means operations which failed due to connectivity
   /// reasons, further implying that when connectivity is restored, they will
   /// be requested via [getSavedOperations].
-  late final Box<Map<dynamic, dynamic>> _savedBox;
+  late final Box<String> _savedBox;
 
   /// Persistence for failed operations which should be periodically rescheduled
   /// via standard exponential backoff mechanisms.
-  late final Box<Map<dynamic, dynamic>> _scheduledBox;
+  late final Box<String> _scheduledBox;
 
   final _streamController = StreamController<Operation<T>>.broadcast();
   final _retryTimers = <ITimer>[];
@@ -61,55 +72,86 @@ class HiveOperationsPersistence<T>
   @override
   FutureOr<void> performInitialization() async {
     await hiveInit;
-    _savedBox = await _hive.openBox<Map<dynamic, dynamic>>('${name}_saved');
-    _scheduledBox = await _hive.openBox<Map<dynamic, dynamic>>(
-      '${name}_scheduled',
-    );
+    _savedBox = await _hive.openBox<String>('${name}_saved');
+    _scheduledBox = await _hive.openBox<String>('${name}_scheduled');
 
-    // Re-schedule any operations found in the scheduled box
+    // Re-schedule any operations found in the scheduled box, honoring any
+    // remaining wall-clock time until `nextRetryAt`.
     for (final key in _scheduledBox.keys.cast<String>()) {
-      final data = _scheduledBox.get(key);
-      if (data != null) {
-        final json = data.cast<String, dynamic>();
-        final operation = Operation<T>.fromJson(
-          json,
-          (obj) => bindings.fromJson(obj! as Json),
-        );
-        _scheduleInternal(operation);
+      final raw = _scheduledBox.get(key);
+      if (raw == null) continue;
+      final payload = jsonDecode(raw) as Json;
+      final opJson = payload['operation']! as Json;
+      final operation = Operation<T>.fromJson(
+        opJson,
+        (obj) => bindings.fromJson(obj! as Json),
+      );
+
+      final Duration delay;
+      final nextRetryAtRaw = payload['nextRetryAt'] as String?;
+      if (nextRetryAtRaw != null) {
+        final nextRetryAt = DateTime.parse(nextRetryAtRaw);
+        final remaining = nextRetryAt.difference(_getTime());
+        delay = remaining <= Duration.zero ? Duration.zero : remaining;
+      } else {
+        final storedMaxWaitMicros = payload['maxWaitMicros'] as int?;
+        final effectiveMaxWait = storedMaxWaitMicros != null
+            ? Duration(microseconds: storedMaxWaitMicros)
+            : maxWait;
+        delay = _computeBackoff(operation, maxWait: effectiveMaxWait);
       }
+      _scheduleWithDelay(operation, delay);
     }
     markReady(null);
+  }
+
+  Duration _computeBackoff(Operation<T> operation, {Duration? maxWait}) {
+    Duration wait = Duration(
+      seconds: pow(2, min(operation.attemptNumber, 30)).toInt(),
+    );
+    final effectiveMaxWait = maxWait ?? this.maxWait;
+    if (effectiveMaxWait != null && effectiveMaxWait < wait) {
+      wait = effectiveMaxWait;
+    }
+    return wait;
   }
 
   @override
   Future<void> save(Operation<T> operation) async {
     await ready;
     final op = operation.retry<Operation<T>>();
-    await _savedBox.put(op.operationId, op.toJson(bindings.toJson));
+    await _savedBox.put(
+      op.operationId,
+      jsonEncode(op.toJson(bindings.toJson)),
+    );
+    await _scheduledBox.delete(op.operationId);
   }
 
   @override
   Future<void> schedule(Operation<T> operation, {Duration? maxWait}) async {
     await ready;
-    await _scheduledBox.put(
-      operation.operationId,
-      operation.toJson(bindings.toJson),
-    );
-    _scheduleInternal(operation, maxWait: maxWait);
+    final effectiveMaxWait = maxWait ?? this.maxWait;
+    final wait = _computeBackoff(operation, maxWait: effectiveMaxWait);
+    final nextRetryAt = _getTime().add(wait);
+    final payload = <String, Object?>{
+      'operation': operation.toJson(bindings.toJson),
+      'nextRetryAt': nextRetryAt.toIso8601String(),
+      if (effectiveMaxWait != null)
+        'maxWaitMicros': effectiveMaxWait.inMicroseconds,
+    };
+    await _scheduledBox.put(operation.operationId, jsonEncode(payload));
+    await _savedBox.delete(operation.operationId);
+    _scheduleWithDelay(operation, wait);
   }
 
-  void _scheduleInternal(Operation<T> operation, {Duration? maxWait}) {
-    Duration wait = Duration(seconds: pow(2, operation.attemptNumber).toInt());
-    if (maxWait != null && maxWait.inSeconds < wait.inSeconds) {
-      wait = maxWait;
-    }
-
+  void _scheduleWithDelay(Operation<T> operation, Duration delay) {
     _retryTimers.add(
       scheduler.schedule(
-        wait,
-        () async {
-          _streamController.add(operation.retry());
-          await _scheduledBox.delete(operation.operationId);
+        delay,
+        () {
+          if (!_streamController.isClosed) {
+            _streamController.add(operation.retry());
+          }
         },
       ),
     );
@@ -122,24 +164,30 @@ class HiveOperationsPersistence<T>
   Future<List<Operation<T>>> getSavedOperations() async {
     await ready;
     final operations = <Operation<T>>[];
-    final keysToDelete = <String>[];
 
     for (final key in _savedBox.keys.cast<String>()) {
-      final data = _savedBox.get(key);
-      if (data != null) {
-        final json = data.cast<String, Object?>();
+      final raw = _savedBox.get(key);
+      if (raw != null) {
+        final json = jsonDecode(raw) as Json;
         operations.add(
           Operation<T>.fromJson(
             json,
             (obj) => bindings.fromJson(obj! as Json),
           ),
         );
-        keysToDelete.add(key);
       }
     }
 
-    await _savedBox.deleteAll(keysToDelete);
     return operations;
+  }
+
+  @override
+  Future<void> markComplete(Operation<T> operation) async {
+    await ready;
+    await Future.wait([
+      _savedBox.delete(operation.operationId),
+      _scheduledBox.delete(operation.operationId),
+    ]);
   }
 
   @override

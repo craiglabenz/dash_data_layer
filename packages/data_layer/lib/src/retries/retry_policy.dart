@@ -51,6 +51,13 @@ abstract class RetryPolicy<T> {
 
   /// Releases all resources.
   Future<void> close();
+
+  /// Resolves when this policy and its persistence layers are ready.
+  Future<void> get ready => Future<void>.value();
+
+  /// Notifies the policy that a retried [operation] has completed (either
+  /// succeeded or been abandoned) so it can be removed from durable storage.
+  Future<void> markComplete(Operation<T> operation);
 }
 
 /// {@macro RetryPolicy}
@@ -66,6 +73,7 @@ class DefaultRetryPolicy<T> extends RetryPolicy<T> {
   /// Creates an instance of [DefaultRetryPolicy].
   DefaultRetryPolicy({
     required super.maxRetries,
+    super.maxWait,
     OperationPersistence<T>? readsPersistence,
     OperationPersistence<T>? writesPersistence,
   }) : readsPersistence = readsPersistence ?? InMemoryOperationPersistence<T>(),
@@ -147,6 +155,17 @@ class DefaultRetryPolicy<T> extends RetryPolicy<T> {
       FailureReason.connectivity || FailureReason.serverError => true,
     };
   }
+
+  @override
+  Future<void> get ready => Future.wait([
+    readsPersistence.ready,
+    writesPersistence.ready,
+  ]);
+
+  @override
+  Future<void> markComplete(Operation<T> operation) => operation.isRead
+      ? readsPersistence.markComplete(operation)
+      : writesPersistence.markComplete(operation);
 
   @override
   Future<void> close() async {

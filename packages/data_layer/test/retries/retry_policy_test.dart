@@ -298,5 +298,87 @@ void main() {
       await readController.close();
       await writeController.close();
     });
+
+    test('passes maxWait to schedule', () async {
+      final writeOp = WriteOperation<TestModel>(
+        operationId: 'w-1',
+        item: const TestModel(id: 'w-1'),
+        details: RequestDetails(),
+        createdAt: DateTime.now(),
+      );
+      const maxWait = Duration(seconds: 30);
+      final policyWithMaxWait = DefaultRetryPolicy<TestModel>(
+        maxRetries: 3,
+        maxWait: maxWait,
+        readsPersistence: readsPersistence,
+        writesPersistence: writesPersistence,
+      );
+      when(
+        () => writesPersistence.schedule(
+          any(),
+          maxWait: any(named: 'maxWait'),
+        ),
+      ).thenAnswer((_) async {});
+
+      await policyWithMaxWait.storeOperationForRetry(writeOp, .serverError);
+
+      verify(
+        () => writesPersistence.schedule(writeOp, maxWait: maxWait),
+      ).called(1);
+      await policyWithMaxWait.close();
+    });
+
+    test('markComplete delegates to appropriate persistence', () async {
+      final readOp = ReadOperation<TestModel>(
+        operationId: 'r-1',
+        itemId: '1',
+        details: RequestDetails(),
+        createdAt: DateTime.now(),
+      );
+      final writeOp = WriteOperation<TestModel>(
+        operationId: 'w-1',
+        item: const TestModel(id: '1'),
+        details: RequestDetails(),
+        createdAt: DateTime.now(),
+      );
+
+      when(
+        () => readsPersistence.markComplete(any()),
+      ).thenAnswer((_) async {});
+      when(
+        () => writesPersistence.markComplete(any()),
+      ).thenAnswer((_) async {});
+
+      await retryPolicy.markComplete(readOp);
+      verify(() => readsPersistence.markComplete(readOp)).called(1);
+      verifyNever(() => writesPersistence.markComplete(any()));
+
+      await retryPolicy.markComplete(writeOp);
+      verify(() => writesPersistence.markComplete(writeOp)).called(1);
+    });
+
+    test('ready awaits both reads and writes persistence', () async {
+      final readCompleter = Completer<void>();
+      final writeCompleter = Completer<void>();
+      when(
+        () => readsPersistence.ready,
+      ).thenAnswer((_) => readCompleter.future);
+      when(
+        () => writesPersistence.ready,
+      ).thenAnswer((_) => writeCompleter.future);
+
+      var completed = false;
+      final readyFuture = retryPolicy.ready.then((_) => completed = true);
+      await Future<void>.delayed(Duration.zero);
+      expect(completed, isFalse);
+
+      readCompleter.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(completed, isFalse);
+
+      writeCompleter.complete();
+      await readyFuture;
+      expect(completed, isTrue);
+    });
   });
 }
