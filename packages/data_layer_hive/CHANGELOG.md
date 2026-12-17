@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.5+2
+
+- Adds tests for pkg:data_layer new stale-while-offline fallback and thus updates `data_layer` dependency to `^0.0.10`.
+
 ## 0.0.5+1
 
 - Renames `skills/` directories and `SKILL.md` names to include the package prefix for `pkg:skills` (`skills get`) downloading.

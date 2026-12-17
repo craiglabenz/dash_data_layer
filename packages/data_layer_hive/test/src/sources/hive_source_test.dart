@@ -116,6 +116,26 @@ void main() {
       expect(readResult.itemOrRaise(), item);
     });
 
+    test(
+      'read expired item returns null unless allowExpired is true',
+      () async {
+      final item = TestModel.randomId();
+      when(() => mockItemsBox.get(item.id)).thenReturn(item);
+      when(
+        () => mockItemsExpiryBox.get(item.id),
+      ).thenReturn(DateTime.now().subtract(const Duration(minutes: 5)));
+
+      final missResult = await source.getById(
+        gro(item.id!, RequestDetails.read()),
+      );
+      expect(missResult.itemOrRaise(), isNull);
+
+      final hitResult = await source.getById(
+        gro(item.id!, RequestDetails.read(allowExpired: true)),
+      );
+      expect(hitResult.itemOrRaise(), item);
+    });
+
     test('setItem then read with fresh ttl', () async {
       final item = TestModel.randomId();
 
