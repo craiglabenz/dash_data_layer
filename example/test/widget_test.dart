@@ -1,30 +1,248 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
+import 'dart:io';
 
+import 'package:data_layer/data_layer.dart';
+import 'package:example/data/game_repository.dart';
+import 'package:example/data/log_store.dart';
+import 'package:example/main.dart';
+import 'package:example/models/video_game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:example/main.dart';
+import 'package:hive_ce/hive.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  late Directory tempDir;
+  late OperationLogStore logStore;
+  late GameRepository repository;
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+  setUp(() async {
+    tempDir = Directory.systemTemp.createTempSync('arcade_vault_test_');
+    Hive.init(tempDir.path);
+    if (!Hive.isAdapterRegistered(10)) {
+      Hive.registerAdapter(VideoGameAdapter());
+    }
+    logStore = OperationLogStore()..attachToRootLogger();
+    repository = GameRepository.create(
+      hiveInit: Future.value(),
+      logStore: logStore,
+    );
+    await repository.initializeAndSeed();
+  });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
+  tearDown(() async {
+    await repository.disposeResources();
+    logStore.dispose();
+    await Hive.close();
+    if (tempDir.existsSync()) {
+      tempDir.deleteSync(recursive: true);
+    }
+  });
+
+  test('loads from simulated server into L1 Memory and L2 Hive caches', () async {
+    expect(await repository.inspectMemoryCache(), isEmpty);
+    expect(await repository.inspectHiveCache(), isEmpty);
+    expect(await repository.inspectServerDatabase(), hasLength(24));
+
+    final page1 = await repository.fetchGames(
+      details: RequestDetails(
+        requestType: RequestType.global,
+        pagination: Pagination.page(1, pageSize: 6),
+      ),
+    );
+    expect(page1, hasLength(6));
+    expect(await repository.inspectMemoryCache(), hasLength(6));
+    expect(await repository.inspectHiveCache(), hasLength(6));
+  });
+
+  test('server-only record does not appear in local caches until fetched', () async {
+    await repository.serverSource.addServerOnlyRecord(
+      const VideoGame(
+        id: 'game-99',
+        title: 'Hollow Knight: Silksong',
+        genre: GameGenre.indie,
+        platform: GamePlatform.pc,
+        releaseYear: 2026,
+        rating: 99,
+        studio: 'Team Cherry',
+      ),
+    );
+
+    expect(await repository.inspectServerDatabase(), hasLength(25));
+    expect(await repository.inspectMemoryCache(), isEmpty);
+    expect(await repository.inspectHiveCache(), isEmpty);
+
+    final fetched = await repository.fetchGameById(
+      'game-99',
+      details: RequestDetails(requestType: RequestType.global),
+    );
+    expect(fetched?.title, 'Hollow Knight: Silksong');
+    expect(await repository.inspectMemoryCache(), hasLength(1));
+    expect(await repository.inspectHiveCache(), hasLength(1));
+  });
+
+  test('offline write is queued and automatically replayed when toggled online', () async {
+    repository.connectivityService.setOnline(false);
+
+    final result = await repository.saveGame(
+      const VideoGame(
+        id: 'game-offline-1',
+        title: 'Offline Quest',
+        genre: GameGenre.rpg,
+        platform: GamePlatform.switchConsole,
+        releaseYear: 2026,
+        rating: 92,
+        studio: 'Retry Soft',
+      ),
+    );
+    expect(result, isNull);
+    expect(repository.retryPolicy.pendingOperations, hasLength(1));
+
+    // Toggle back online and allow replay to complete.
+    repository.connectivityService.setOnline(true);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+
+    final serverGames = await repository.inspectServerDatabase();
+    expect(serverGames.any((g) => g.id == 'game-offline-1'), isTrue);
+    expect(repository.retryPolicy.pendingOperations, isEmpty);
+    expect(
+      logStore.entries.any((e) => e.category == LogCategory.retry),
+      isTrue,
+    );
+  });
+
+  test('lowercase title contains search works across all 3 sources', () async {
+    // Server search works immediately across all 24 seeded games.
+    final serverMatches = await repository.serverSource.searchByTitle('MaRiO');
+    expect(serverMatches, hasLength(2));
+    expect(
+      serverMatches.map((g) => g.title),
+      containsAll(['Super Mario Odyssey', 'Super Mario World']),
+    );
+
+    // Fetch via Repository with GameFilter(titleQuery: ...) to populate L1/L2.
+    final fetched = await repository.fetchGames(
+      details: RequestDetails(
+        requestType: RequestType.global,
+        filter: const GameFilter(titleQuery: 'ZELDA'),
+      ),
+    );
+    expect(fetched, hasLength(1));
+    expect(fetched.first.title, 'The Legend of Zelda: Breath of the Wild');
+
+    // Now L1 Memory and L2 Hive both match lowercase contains.
+    expect(await repository.memorySource.searchByTitle('breath'), hasLength(1));
+    expect(await repository.hiveSource.searchByTitle('breath'), hasLength(1));
+    expect(await repository.memorySource.searchByTitle('mario'), isEmpty);
+  });
+
+  test('server-side edit makes local caches stale until refreshed', () async {
+    // Populate local caches with game-01 (default 5-minute TTL).
+    final initial = await repository.fetchGameById(
+      'game-01',
+      details: RequestDetails(
+        requestType: RequestType.global,
+        ttl: GameRepository.defaultCacheTtl,
+      ),
+    );
+    expect(initial?.rating, 97);
+    expect(
+      repository.memoryTtlEntries['game-01']?.ttl,
+      const Duration(minutes: 5),
+    );
+
+    // Modify directly on server (simulating another client).
+    await repository.serverSource.updateServerOnlyRecord(
+      initial!.copyWith(rating: 100, title: 'Zelda: Breath of the Wild GOTY'),
+    );
+
+    // Local cache still holds the stale version.
+    final cached = await repository.fetchGameById(
+      'game-01',
+      details: RequestDetails(requestType: RequestType.global),
+    );
+    expect(cached?.rating, 97);
+
+    // RequestType.refresh fetches the updated record and refreshes L1/L2.
+    final refreshed = await repository.fetchGameById(
+      'game-01',
+      details: RequestDetails(requestType: RequestType.refresh),
+    );
+    expect(refreshed?.rating, 100);
+    expect(refreshed?.title, 'Zelda: Breath of the Wild GOTY');
+  });
+
+  test(
+    'simulated server persists across reload without re-seeding, and Reset '
+    'nukes everything and re-seeds fixtures',
+    () async {
+      // Add a custom server-only game and delete an existing fixture.
+      await repository.serverSource.addServerOnlyRecord(
+        const VideoGame(
+          id: 'game-persisted',
+          title: 'Persisted Across Reload',
+          genre: GameGenre.indie,
+          platform: GamePlatform.pc,
+          releaseYear: 2026,
+          rating: 95,
+          studio: 'Hive Studio',
+        ),
+      );
+      await repository.fetchGameById(
+        'game-01',
+        details: RequestDetails(requestType: RequestType.global),
+      );
+      expect(await repository.inspectServerDatabase(), hasLength(25));
+      expect(await repository.inspectHiveCache(), hasLength(1));
+
+      // Simulate a page reload by creating a fresh GameRepository pointing to
+      // the same Hive storage.
+      await repository.disposeResources();
+      repository = GameRepository.create(
+        hiveInit: Future.value(),
+        logStore: logStore,
+      );
+      await repository.initializeAndSeed();
+
+      // Server data persisted and fixtures were NOT overwritten/duplicated.
+      final afterReload = await repository.inspectServerDatabase();
+      expect(afterReload, hasLength(25));
+      expect(afterReload.any((g) => g.id == 'game-persisted'), isTrue);
+
+      // Reset nukes L1, L2, and L3 and re-runs the 24 fixtures cleanly.
+      await repository.resetAllData();
+      expect(await repository.inspectMemoryCache(), isEmpty);
+      expect(await repository.inspectHiveCache(), isEmpty);
+      final afterReset = await repository.inspectServerDatabase();
+      expect(afterReset, hasLength(24));
+      expect(afterReset.any((g) => g.id == 'game-persisted'), isFalse);
+    },
+  );
+
+  testWidgets('renders Arcade Vault Explorer UI and source tabs', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(
+      ArcadeVaultApp(repository: repository, logStore: logStore),
+    );
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('Arcade Vault · dash_data_layer'), findsOneWidget);
+    expect(find.text('Client App'), findsOneWidget);
+    expect(find.text('L1 Memory'), findsOneWidget);
+    expect(find.text('L2 Hive'), findsOneWidget);
+    expect(find.text('L3 Server'), findsOneWidget);
+    expect(find.text('Online'), findsOneWidget);
+    expect(find.text('Search by Title'), findsOneWidget);
+    expect(find.text('5m (default)'), findsOneWidget);
+    expect(
+      find.text('Save a New Game via Client (Repository.setItem)'),
+      findsOneWidget,
+    );
+    expect(find.text('Save via Client'), findsOneWidget);
+
+    // Unmount widget tree so ExplorerPage's periodic TTL timer is disposed.
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

@@ -1,190 +1,83 @@
-import 'package:data_layer/data_layer.dart';
-import 'package:example/click.dart';
-import 'package:example/hive/hive_registrar.g.dart';
-import 'package:example/click_repository.dart';
+import 'package:example/data/game_repository.dart';
+import 'package:example/data/log_store.dart';
+import 'package:example/models/video_game.dart';
+import 'package:example/ui/explorer_page.dart';
+import 'package:flutter/material.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
-import 'package:logging/logging.dart';
-import 'package:shadcn_flutter/shadcn_flutter.dart';
-
-late Future<void> hiveInit;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  Logger.root.level = Level.FINE;
-  Logger.root.onRecord.listen((record) {
-    // ignore: avoid_print
-    print(
-      '[${record.loggerName}][${record.level.name}]: ${record.time}: ${record.message}',
-    );
-  });
+  final logStore = OperationLogStore()..attachToRootLogger();
 
-  hiveInit = Hive.initFlutter().then((_) {
-    try {
-      Hive.registerAdapters();
-      // ignore: avoid_print
-      print('Hive initialized!');
-      return;
-    } on Exception catch (e, st) {
-      // ignore: avoid_print
-      print('Failed to initialize Hive: $e :: $st');
-      return;
+  final hiveInit = Hive.initFlutter().then((_) {
+    if (!Hive.isAdapterRegistered(10)) {
+      Hive.registerAdapter(VideoGameAdapter());
     }
+    logStore.log(
+      LogCategory.source,
+      'Hive initialized & VideoGameAdapter registered',
+    );
   });
 
-  runApp(const MyApp());
+  final repository = GameRepository.create(
+    hiveInit: hiveInit,
+    logStore: logStore,
+  );
+
+  runApp(ArcadeVaultApp(repository: repository, logStore: logStore));
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+class ArcadeVaultApp extends StatelessWidget {
+  const ArcadeVaultApp({
+    super.key,
+    required this.repository,
+    required this.logStore,
+  });
+
+  final GameRepository repository;
+  final OperationLogStore logStore;
+
+  ThemeData _buildTheme(Brightness brightness) {
+    final radius = BorderRadius.circular(4);
+    final shape = RoundedRectangleBorder(borderRadius: radius);
+    return ThemeData(
+      useMaterial3: true,
+      colorSchemeSeed: Colors.indigo,
+      brightness: brightness,
+      cardTheme: CardThemeData(shape: shape),
+      dialogTheme: DialogThemeData(shape: shape),
+      chipTheme: ChipThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        border: OutlineInputBorder(borderRadius: radius),
+        enabledBorder: OutlineInputBorder(borderRadius: radius),
+        focusedBorder: OutlineInputBorder(borderRadius: radius),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(shape: shape),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(shape: shape),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(shape: shape),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    return ShadcnApp(
-      title: 'Shadcn Flutter Demo',
+    return MaterialApp(
+      title: 'Arcade Vault · dash_data_layer Explorer',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorSchemes.lightBlue,
-      ),
-      home: const MyHomePage(title: 'Shadcn Flutter Demo'),
-    );
-  }
-}
-
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
-
-  final String title;
-
-  @override
-  State<MyHomePage> createState() => _MyHomePageState();
-}
-
-class _MyHomePageState extends State<MyHomePage> {
-  late ClickRepository _clickRepository;
-
-  // If true, newly added clicks will expire in 5 seconds.
-  bool _isExpiring = false;
-
-  List<Click> clicks = [];
-
-  @override
-  void initState() {
-    super.initState();
-    _clickRepository = ClickRepository(hiveInit);
-    _refreshClicks();
-  }
-
-  Future<void> _incrementCounter() async {
-    await _clickRepository.setItem(
-      Click(delta: 1, clickedAt: DateTime.now()),
-      details: RequestDetails(
-        ttl: _isExpiring ? const Duration(seconds: 5) : null,
-      ),
-    );
-    _refreshClicks();
-  }
-
-  void _refreshClicks() {
-    _clickRepository
-        .getItems(details: RequestDetails(requestType: .allLocal))
-        .then(
-          (items) {
-            setState(() => clicks = items);
-          },
-        );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final count = clicks.fold<int>(
-      0,
-      (previousValue, element) => previousValue + element.delta,
-    );
-    const lightShadows = [
-      BoxShadow(
-        color: Color(0x44000000),
-        offset: Offset(0, 1),
-        blurRadius: 3,
-      ),
-    ];
-    return Scaffold(
-      headers: [
-        AppBar(
-          title: Text(widget.title),
-          trailing: [
-            IconButton.ghost(
-              icon: Icon(Icons.refresh),
-              onPressed: _refreshClicks,
-            ),
-          ],
-        ),
-      ],
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24),
-        child: ListView(
-          children: [
-            Row(
-              mainAxisAlignment: .spaceAround,
-              children: [
-                Column(
-                  mainAxisAlignment: .start,
-                  crossAxisAlignment: .center,
-                  children: [
-                    Center(
-                      child: Text('You pressed the button $count times').p,
-                    ),
-                    PrimaryButton(
-                      onPressed: _incrementCounter,
-                      child: Text('Increment'),
-                    ),
-                  ],
-                ),
-                Column(
-                  mainAxisAlignment: .start,
-                  crossAxisAlignment: .center,
-                  children: [
-                    Center(
-                      child: Text('Expire clicks in 5 seconds?').p,
-                    ),
-                    Switch(
-                      value: _isExpiring,
-                      onChanged: (value) {
-                        setState(() {
-                          _isExpiring = !_isExpiring;
-                        });
-                      },
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            ...clicks.map<Widget>(
-              (click) => Padding(
-                padding: const EdgeInsets.only(top: 8.0),
-                child: Card(
-                  boxShadow: lightShadows,
-                  child: Row(
-                    mainAxisAlignment: .spaceAround,
-                    crossAxisAlignment: .center,
-                    children: [
-                      Text(
-                        'Clicked at ${click.clickedAt}',
-                      ).p,
-                      IconButton.destructive(
-                        icon: Icon(Icons.delete),
-                        onPressed: () {
-                          _clickRepository.deleteItem(click.id);
-                          _refreshClicks();
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+      themeMode: ThemeMode.system,
+      theme: _buildTheme(Brightness.light),
+      darkTheme: _buildTheme(Brightness.dark),
+      home: ExplorerPage(
+        repository: repository,
+        logStore: logStore,
       ),
     );
   }

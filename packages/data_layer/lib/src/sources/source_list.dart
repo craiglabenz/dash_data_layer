@@ -427,7 +427,8 @@ class SourceList<T> extends DataContract<T>
           WriteSuccess<T?>() ||
           WriteListSuccess<T>() ||
           DeleteSuccess<T>():
-      // Capture these just to route unhandled results to the catch-all.
+        // Capture these just to route unhandled results to the catch-all.
+        break;
 
       case _:
         _log.warning('Unhandled result: $result');

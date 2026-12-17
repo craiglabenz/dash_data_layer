@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:data_layer/data_layer.dart';
+import 'package:logging/logging.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -357,6 +358,28 @@ void main() {
 
         await localSourceList.close();
         connectivity.dispose();
+      },
+    );
+
+    test(
+      'does not log Unhandled result warning for successful results',
+      () async {
+        final warnings = <LogRecord>[];
+        final sub = Logger.root.onRecord.listen((r) {
+          if (r.level >= Level.WARNING) warnings.add(r);
+        });
+        addTearDown(sub.cancel);
+
+        when(() => source.getById(readOperation)).thenAnswer(
+          (_) async => ReadSuccess<TestModel>(
+            const TestModel(id: 'item-id'),
+            details: RequestDetails(),
+          ),
+        );
+
+        final result = await sourceList.getById(readOperation);
+        expect(result, isA<ReadSuccess<TestModel>>());
+        expect(warnings, isEmpty);
       },
     );
   });
