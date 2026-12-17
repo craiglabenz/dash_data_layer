@@ -88,3 +88,45 @@ final BlogPost updatedBlogPost = await blogPostRepository.sendMessage(
 ### What about DTOs for reads?
 
 DTOs can also be a great idea for reads; but are not typically appropriate to expose to Data Layer repositories. The reason for this is that read-based DTOs are a server-side abstraction to separate specific database table definitions from what data is actually returned to clients; and in that scenario, Data Layer repositories are only ever aware of the DTO that is returned to them from all reads.
+
+### Tying RPC backend methods to messages
+
+`MessageRepository` also pairs naturally with type-safe RPC backends (such as Serverpod or gRPC) when the backend exposes action-oriented endpoints (e.g., `toggleCompleted`, `archivePost`) rather than a single generic save endpoint. Instead of adding bespoke methods onto a `Repository` subclass, model each RPC action as a variant in your message union and dispatch it in `ProxySource.sendMessageHandler`:
+
+```dart
+ProxySource<Todo>(
+  sourceType: SourceType.remote,
+  bindings: Todo.bindings,
+  sendMessageHandler: (SendMessageOperation<Todo> op) async {
+    return switch (op.message as TodoMessage) {
+      ToggleCompleted() =>
+        await serverpodClient.todo.toggleCompleted(op.targetId!),
+      RenameTodo(:final title) =>
+        await serverpodClient.todo.rename(op.targetId!, title),
+    };
+  },
+)
+```
+
+Returning the updated `Todo?` from `sendMessageHandler` lets `SourceList` update local caches and apply retry policies automatically. See `data-layer-rpc-backends` and `data-layer-authoring-proxy-source` for more on structuring RPC sources.
+
+### Tying RPC backend methods to messages
+
+`MessageRepository` also pairs naturally with type-safe RPC backends (such as Serverpod or gRPC) when the backend exposes action-oriented endpoints (e.g., `toggleCompleted`, `archivePost`) rather than a single generic save endpoint. Instead of adding bespoke methods onto a `Repository` subclass, model each RPC action as a variant in your message union and dispatch it in `ProxySource.sendMessageHandler`:
+
+```dart
+ProxySource<Todo>(
+  sourceType: SourceType.remote,
+  bindings: Todo.bindings,
+  sendMessageHandler: (SendMessageOperation<Todo> op) async {
+    return switch (op.message as TodoMessage) {
+      ToggleCompleted() =>
+        await serverpodClient.todo.toggleCompleted(op.targetId!),
+      RenameTodo(:final title) =>
+        await serverpodClient.todo.rename(op.targetId!, title),
+    };
+  },
+)
+```
+
+Returning the updated `Todo?` from `sendMessageHandler` lets `SourceList` update local caches and apply retry policies automatically. See `data-layer-rpc-backends` and `data-layer-authoring-proxy-source` for more on structuring RPC sources.
