@@ -24,6 +24,17 @@ abstract class Filter {
   Params toParams();
 }
 
+/// Opt-in [Filter] mixin/interface for filters that can also be evaluated
+/// client-side against cached items when using [RequestType.allLocal].
+///
+/// Server-only filters should continue implementing only [Filter]; passing a
+/// non-[LocalFilter] with [RequestType.allLocal] triggers a debug assertion so
+/// filters are never silently ignored.
+abstract interface class LocalFilter<T> implements Filter {
+  /// Returns `true` if [item] satisfies this filter.
+  bool matches(T item);
+}
+
 /// Flavors of combination logic for multiple filters.
 enum BooleanLogic {
   /// All filters must apply.

@@ -5,7 +5,10 @@ import 'package:data_layer/data_layer.dart';
 enum RequestType {
   /// Requests which should read all locally available records and not consider
   /// request caches. Only valid when passed to the [DataContract.getItems]
-  /// method.
+  /// method (or `watchList`).
+  ///
+  /// If a [Filter] is provided with [allLocal], it must implement
+  /// [LocalFilter] so it can be evaluated client-side against cached records.
   allLocal,
 
   /// Requests which should not leave the application - aka, cache reads. These

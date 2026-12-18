@@ -443,7 +443,7 @@ class AuthoredByFilter extends Filter {
 
 ### Local evaluation of filters
 
-This never happens. Filters are never applied to local data due to the risk of false-positives. If you make a filtered request to the server, any local `Source` objects will cache those records as belonging to those requests. However, if you happen to have cached a few records which match a given filter, local evaluation of the filter would produce objects; but without going to the server, you wouldn't know how many other records exist which match that filter but which you are missing. Consider the following:
+For request-based reads (`RequestType.global`, `RequestType.local`, and `RequestType.refresh`), **filters are never evaluated locally** due to the risk of false positives and incomplete results. When you make a filtered request to the server, local `Source` objects cache the returned records under that request's `cacheKey`. If you happen to have a few matching records cached locally (e.g., from `setItem` or another query), locally evaluating a filter on `.local` or `.global` would produce a partial cache hit—and without asking the server, you would have no way of knowing how many other matching records exist on the backend. Consider the following:
 
 ```dart
 /// Saves this new user to the server and caches it locally by its Id.
@@ -702,7 +702,7 @@ Consider the following situation. First, you fetch a list of records from the se
 final users = await userRepository.getItems(
   details: RequestDetails(filter: MyFilter()),
 );
-/// Users == [User1, User2]
+/// users == [User1, User2]
 ```
 
 At this point, your `UserRepository` will have cached `User1` and `User2` to any local sources. However, later, imagine you force a cache miss and send the same request to the server.
@@ -718,7 +718,7 @@ final users = await userRepository.getItems(
 However, this time, only `User2` was returned. What would you expect from the following call to `getItems`?
 
 ```dart
-/// My default, all sources attempt to satisfy requests from local sources first; and since data definitely exists locally for `MyFilter()`, no request will be sent to the server.
+/// By default, all sources attempt to satisfy requests from local sources first; and since data definitely exists locally for `MyFilter()`, no request will be sent to the server.
 final users = await userRepository.getItems(
   details: RequestDetails(filter: MyFilter()),
 );
@@ -731,10 +731,43 @@ Should `users` contain both [User1] and [User2], or just [User2]? `pkg:data_laye
 ```dart
 // [.allLocal] reads all locally available data, regardless of request, and makes no request to the server.
 final users = await userRepository.getItems(
-  details: RequestDetails(requestType: .allLocal, filter: MyFilter()),
+  details: RequestDetails(requestType: .allLocal),
 );
 /// Users only contains [User2]
 ```
+
+#### Opt-in client-side filtering with `LocalFilter<T>` on `.allLocal`
+
+The one intentional exception is `RequestType.allLocal`. Because `.allLocal` explicitly opts *out* of request-based caching ("give me whatever I currently have cached locally, regardless of which request fetched it"), you can declaratively filter those locally cached records by implementing `LocalFilter<T>`:
+
+```dart
+class ActiveUserFilter extends Filter implements LocalFilter<User> {
+  @override
+  bool matches(User item) => item.isActive;
+
+  @override
+  CacheKey get cacheKey => 'active-users';
+
+  @override
+  Json toJson() => {'isActive': true};
+
+  @override
+  Params toParams() => {'isActive': 'true'};
+}
+
+// Evaluates `ActiveUserFilter.matches` against all locally cached users:
+final cachedActiveUsers = await userRepository.getItems(
+  details: RequestDetails(
+    requestType: .allLocal,
+    filter: ActiveUserFilter(),
+  ),
+);
+```
+
+Passing a plain `Filter` (one that does not implement `LocalFilter<T>`) with `RequestType.allLocal` triggers a debug `AssertionError` so server-only filters are never silently ignored.
+
+> **Why `LocalFilter<T>` is NOT evaluated on `RequestType.local`:**
+> `RequestType.local` is still **request-based**—it asks *"what did the server last return for this exact request (`cacheKey`)?"*, and returns empty on a cache miss (which is also how `RequestType.global` knows to fall through to the remote source). If `LocalSource` ran `LocalFilter.matches` on `.local` requests, a single locally cached record (for instance, one you just created with `setItem`) would turn a cache miss into a false cache hit, hiding all other matching records on the server. Only `.allLocal` explicitly asks for a best-effort scan of whatever happens to be cached on-device.
 
 ### Clearing cached data
 

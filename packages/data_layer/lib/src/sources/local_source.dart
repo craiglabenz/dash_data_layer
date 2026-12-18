@@ -175,7 +175,18 @@ class LocalSource<T> extends Source<T> {
     final allowExpired = operation.details.allowExpired ?? false;
     Set<String>? ids;
     if (operation.details.requestType == .allLocal) {
-      final allItems = await _itemsCache.readAll(allowExpired: allowExpired);
+      final filter = operation.details.filter;
+      assert(
+        filter == null || filter is LocalFilter<T>,
+        'Filter $filter passed with RequestType.allLocal does not implement '
+        'LocalFilter<$T>, so it cannot be evaluated locally.',
+      );
+      var allItems = await _itemsCache.readAll(allowExpired: allowExpired);
+      if (filter is LocalFilter<T>) {
+        allItems = Map<String, T>.fromEntries(
+          allItems.entries.where((entry) => filter.matches(entry.value)),
+        );
+      }
       return ReadListResult.fromMap(
         allItems,
         operation.details,

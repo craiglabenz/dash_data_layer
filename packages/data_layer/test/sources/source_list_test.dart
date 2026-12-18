@@ -1152,7 +1152,65 @@ void main() {
         expect(listAllLocal.isStale, isTrue);
       },
     );
+
+    test(
+      'evaluate LocalFilter on RequestType.allLocal and assert on non-local '
+      'filters',
+      () async {
+        final localMemory = LocalMemorySource<TestModel>(
+          bindings: TestModel.bindings,
+        );
+        final sl = SourceList<TestModel>(
+          bindings: TestModel.bindings,
+          sources: [localMemory],
+          getTime: DateTime.now,
+        );
+
+        await sl.setItems(
+          gwlo([fred, flintstone], RequestDetails(requestType: .local)),
+        );
+
+        const localFilter = _LocalMsgContainsFilter('fred');
+        final matched = (await sl.getItems(
+          grlo(RequestDetails(requestType: .allLocal, filter: localFilter)),
+        )).getOrRaise();
+        expect(matched.items, equals([fred]));
+
+        // Non-LocalFilter passed with RequestType.allLocal asserts in debug.
+        expect(
+          () => sl.getItems(
+            grlo(
+              RequestDetails(
+                requestType: .allLocal,
+                filter: const MsgStartsWithFilter('f'),
+              ),
+            ),
+          ),
+          throwsA(isA<AssertionError>()),
+        );
+      },
+    );
   });
+}
+
+class _LocalMsgContainsFilter extends Filter
+    implements LocalFilter<TestModel> {
+  const _LocalMsgContainsFilter(this.query);
+
+  final String query;
+
+  @override
+  bool matches(TestModel item) =>
+      item.msg.toLowerCase().contains(query.toLowerCase());
+
+  @override
+  CacheKey get cacheKey => 'local_msg_contains:$query';
+
+  @override
+  Json toJson() => {'query': query};
+
+  @override
+  Params toParams() => {'query': query};
 }
 
 Future<void> hasCached(

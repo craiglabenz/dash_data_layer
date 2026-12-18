@@ -1,6 +1,6 @@
 ---
 name: data-layer-filtering-requests
-description: Filters communicate intent to limit to read a specific subset of data. They are never executed locally and rely on "remote" sources correctly applying the filter to their network request.
+description: Filters communicate intent to read a specific subset of data. For request-based reads (.global/.local/.refresh), filters are evaluated remotely; for .allLocal, opt-in LocalFilter<T> instances are evaluated client-side.
 metadata:
   last_modified: Sat, 18 Apr 2026 1:52:50 GMT
 
@@ -109,4 +109,27 @@ Filters, like pagination and the `RequestType.allLocal` value, are only valid an
 
 ### How filters work locally
 
-Critically, **filters are strictly never evaluated locally.** Instead, values returned from the server are cached as belonging to the request that made them. Thus, when the exact same request is seen again (as per the cacheKey calculated by examining its optional `filter` and optional `pagination` values), the values originally returned from the server are immediately returned from a local Source.
+For request-based reads (`RequestType.global`, `RequestType.local`, and `RequestType.refresh`), **filters are never evaluated locally.** Instead, values returned from the server are cached under the request's `cacheKey` (derived from its `filter` and `pagination`). When the exact same request is seen again, the cached result for that `cacheKey` is returned immediately.
+
+#### Opt-in local evaluation with `LocalFilter<T>` on `RequestType.allLocal`
+
+When you explicitly want to filter whatever records are already cached on-device (bypassing request caches via `RequestType.allLocal`), implement `LocalFilter<T>`:
+
+```dart
+class ActiveUserFilter extends Filter implements LocalFilter<User> {
+  @override
+  bool matches(User item) => item.isActive;
+
+  @override
+  CacheKey get cacheKey => 'active-users';
+
+  @override
+  Json toJson() => {'isActive': true};
+
+  @override
+  Params toParams() => {'isActive': 'true'};
+}
+```
+
+- On `RequestType.allLocal`, `LocalSource.getItems` evaluates `filter.matches(item)` when `filter is LocalFilter<T>`, and asserts in debug mode if a non-`LocalFilter` is passed so filters are never silently ignored.
+- **Why `LocalFilter<T>` is not evaluated on `RequestType.local`:** `.local` is still request-based and answers *"what did the server last return for this exact `cacheKey`?"*. Running `LocalFilter.matches` on `.local` would produce false cache hits from partial local data (such as a single record written via `setItem`) and prevent `.global` from falling through to the server for the complete matching dataset. Only `.allLocal` explicitly asks for a best-effort scan of locally cached records.

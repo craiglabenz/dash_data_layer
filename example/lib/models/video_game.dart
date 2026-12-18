@@ -142,7 +142,7 @@ class VideoGameAdapter extends TypeAdapter<VideoGame> {
   }
 }
 
-class GameFilter extends Filter {
+class GameFilter extends Filter implements LocalFilter<VideoGame> {
   const GameFilter({
     this.titleQuery,
     this.genre,
@@ -166,6 +166,7 @@ class GameFilter extends Filter {
       platform == null &&
       minRating == null;
 
+  @override
   bool matches(VideoGame game) {
     final q = normalizedTitleQuery;
     if (q != null && !game.title.toLowerCase().contains(q)) return false;

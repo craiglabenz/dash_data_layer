@@ -68,49 +68,25 @@ mixin TitleSearchableSource on LocalSource<VideoGame> {
   }
 
   /// Performs a lowercase string `contains` search over all [VideoGame]s
-  /// currently stored in this source.
+  /// currently stored in this source using [LocalFilter].
   Future<List<VideoGame>> searchByTitle(String query) async {
-    final normalized = query.trim().toLowerCase();
+    final trimmed = query.trim();
     final result = await super.getItems(
       ReadListOperation<VideoGame>(
         operationId: 'search-title-${DateTime.now().microsecondsSinceEpoch}',
-        details: RequestDetails(requestType: .allLocal, allowExpired: true),
+        details: RequestDetails(
+          requestType: .allLocal,
+          allowExpired: true,
+          filter: trimmed.isEmpty ? null : GameFilter(titleQuery: trimmed),
+        ),
         createdAt: DateTime.now().toUtc(),
       ),
     );
     if (result case ReadListSuccess<VideoGame>(:final items)) {
-      final filtered = normalized.isEmpty
-          ? items.toList()
-          : items
-                .where((g) => g.title.toLowerCase().contains(normalized))
-                .toList();
-      filtered.sort((a, b) => (a.id ?? '').compareTo(b.id ?? ''));
-      return filtered;
+      return items.toList()
+        ..sort((a, b) => (a.id ?? '').compareTo(b.id ?? ''));
     }
     return const [];
-  }
-
-  @override
-  Future<ReadListResult<VideoGame>> getItems(
-    ReadListOperation<VideoGame> operation,
-  ) async {
-    final result = await super.getItems(operation);
-    // Support filtering locally when RequestType.allLocal is used with a
-    // GameFilter (including lowercase title contains).
-    if (operation.details.requestType == RequestType.allLocal &&
-        operation.details.filter is GameFilter &&
-        result is ReadListSuccess<VideoGame>) {
-      final filter = operation.details.filter! as GameFilter;
-      final matched = result.items.where(filter.matches).toList();
-      return ReadListResult<VideoGame>.fromList(
-        matched,
-        operation.details,
-        result.missingItemIds,
-        bindings.getId,
-        isStale: result.isStale,
-      );
-    }
-    return result;
   }
 
   @override
