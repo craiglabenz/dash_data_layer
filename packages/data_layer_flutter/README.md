@@ -1,4 +1,6 @@
 [![pub package](https://img.shields.io/pub/v/data_layer_flutter.svg)](https://pub.dartlang.org/packages/data_layer_flutter)
+[![CI](https://github.com/craiglabenz/dash_data_layer/actions/workflows/data_layer_flutter.yaml/badge.svg)](https://github.com/craiglabenz/dash_data_layer/actions/workflows/data_layer_flutter.yaml)
+[![coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/craiglabenz/dash_data_layer/badges/data_layer_flutter_coverage.json)](https://github.com/craiglabenz/dash_data_layer/actions/workflows/data_layer_flutter.yaml)
 
 # Data Layer Flutter
 

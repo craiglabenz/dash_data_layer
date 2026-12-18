@@ -1,0 +1,78 @@
+name: Publish coverage badge
+description: >-
+  Computes line coverage from an LCOV report, writes a GitHub Actions job
+  summary, and publishes a Shields.io endpoint JSON file to the orphan
+  `badges` branch on main pushes.
+
+inputs:
+  package:
+    description: Package name (used for badge filename `<package>_coverage.json`)
+    required: true
+  lcov-path:
+    description: Path to lcov.info relative to the repository root
+    required: true
+  publish:
+    description: Whether to push the updated badge JSON to the `badges` branch
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Compute coverage and generate badge JSON
+      shell: bash
+      run: |
+        dart .github/scripts/coverage_badge.dart \
+          --package "${{ inputs.package }}" \
+          --lcov "${{ inputs.lcov-path }}" \
+          --output "${RUNNER_TEMP}/${{ inputs.package }}_coverage.json"
+
+    - name: Publish badge JSON to orphan `badges` branch
+      if: inputs.publish == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        BADGE_FILE="${{ inputs.package }}_coverage.json"
+        SRC_JSON="${RUNNER_TEMP}/${BADGE_FILE}"
+        WORK_DIR="${RUNNER_TEMP}/badges-worktree"
+
+        git config --global user.name "github-actions[bot]"
+        git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+        for attempt in 1 2 3 4 5; do
+          rm -rf "${WORK_DIR}"
+          mkdir -p "${WORK_DIR}"
+
+          if git ls-remote --exit-code --heads origin badges >/dev/null 2>&1; then
+            git clone --depth 1 --branch badges \
+              "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+              "${WORK_DIR}"
+          else
+            git init "${WORK_DIR}"
+            git -C "${WORK_DIR}" checkout --orphan badges
+            git -C "${WORK_DIR}" remote add origin \
+              "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          fi
+
+          cp "${SRC_JSON}" "${WORK_DIR}/${BADGE_FILE}"
+          git -C "${WORK_DIR}" add "${BADGE_FILE}"
+
+          if git -C "${WORK_DIR}" diff --cached --quiet; then
+            echo "Coverage badge for ${{ inputs.package }} unchanged; skipping push."
+            exit 0
+          fi
+
+          git -C "${WORK_DIR}" commit -m "chore(badges): update ${{ inputs.package }} coverage badge"
+          if git -C "${WORK_DIR}" push origin badges; then
+            echo "Published ${BADGE_FILE} to badges branch."
+            exit 0
+          fi
+
+          echo "Push conflict on attempt ${attempt}; retrying..."
+          sleep 2
+        done
+
+        echo "Failed to publish ${BADGE_FILE} after 5 attempts." >&2
+        exit 1
+      env:
+        GITHUB_TOKEN: ${{ github.token }}

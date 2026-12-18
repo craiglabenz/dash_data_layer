@@ -1,4 +1,6 @@
 [![pub package](https://img.shields.io/pub/v/data_layer.svg)](https://pub.dartlang.org/packages/data_layer)
+[![CI](https://github.com/craiglabenz/dash_data_layer/actions/workflows/data_layer.yaml/badge.svg)](https://github.com/craiglabenz/dash_data_layer/actions/workflows/data_layer.yaml)
+[![coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/craiglabenz/dash_data_layer/badges/data_layer_coverage.json)](https://github.com/craiglabenz/dash_data_layer/actions/workflows/data_layer.yaml)
 
 # Data Layer
 

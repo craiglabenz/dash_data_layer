@@ -1,3 +1,7 @@
+[![pub package](https://img.shields.io/pub/v/data_layer_firestore_admin.svg)](https://pub.dartlang.org/packages/data_layer_firestore_admin)
+[![CI](https://github.com/craiglabenz/dash_data_layer/actions/workflows/data_layer_firestore_admin.yaml/badge.svg)](https://github.com/craiglabenz/dash_data_layer/actions/workflows/data_layer_firestore_admin.yaml)
+[![coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/craiglabenz/dash_data_layer/badges/data_layer_firestore_admin_coverage.json)](https://github.com/craiglabenz/dash_data_layer/actions/workflows/data_layer_firestore_admin.yaml)
+
 # data_layer_firestore_admin
 
 Provides Firestore Admin bindings for `pkg:data_layer` using `pkg:google_cloud_firestore`.
