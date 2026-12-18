@@ -54,7 +54,7 @@ jobs:
         uses: actions/configure-pages@v5
 
       - name: Build web app
-        run: flutter build web --release --base-href /dash_data_layer/ --no-tree-shake-icons
+        run: flutter build web --release --wasm --base-href /dash_data_layer/
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

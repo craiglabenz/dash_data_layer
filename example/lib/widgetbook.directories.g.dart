@@ -22,6 +22,20 @@ final directories = <_widgetbook.WidgetbookNode>[
         name: 'widgets',
         children: [
           _widgetbook.WidgetbookComponent(
+            name: 'CodePreviewPanel',
+            useCases: [
+              _widgetbook.WidgetbookUseCase(
+                name: 'Default (5m TTL)',
+                builder:
+                    _example_widgetbook_use_cases.codePreviewDefaultUseCase,
+              ),
+              _widgetbook.WidgetbookUseCase(
+                name: 'Full Query (allowExpired)',
+                builder: _example_widgetbook_use_cases.codePreviewFullUseCase,
+              ),
+            ],
+          ),
+          _widgetbook.WidgetbookComponent(
             name: 'GameForm',
             useCases: [
               _widgetbook.WidgetbookUseCase(
@@ -31,6 +45,15 @@ final directories = <_widgetbook.WidgetbookNode>[
               _widgetbook.WidgetbookUseCase(
                 name: 'Edit Existing Game',
                 builder: _example_widgetbook_use_cases.gameFormEditUseCase,
+              ),
+            ],
+          ),
+          _widgetbook.WidgetbookComponent(
+            name: 'InspectorSidebar',
+            useCases: [
+              _widgetbook.WidgetbookUseCase(
+                name: 'Collapsible Code + Logs',
+                builder: _example_widgetbook_use_cases.inspectorSidebarUseCase,
               ),
             ],
           ),

@@ -1,7 +1,10 @@
+import 'package:data_layer/data_layer.dart';
 import 'package:example/data/log_store.dart';
 import 'package:example/data/searchable_sources.dart';
 import 'package:example/models/video_game.dart';
+import 'package:example/ui/widgets/code_preview_panel.dart';
 import 'package:example/ui/widgets/game_form.dart';
+import 'package:example/ui/widgets/inspector_sidebar.dart';
 import 'package:example/ui/widgets/log_panel.dart';
 import 'package:example/ui/widgets/source_viewer.dart';
 import 'package:example/ui/widgets/ttl_indicator.dart';
@@ -184,5 +187,57 @@ Widget sourceViewerServerUseCase(BuildContext context) {
         .toList(),
     onAddServerRecord: (_) async {},
     onUpdateServerRecord: (_) async {},
+  );
+}
+
+@widgetbook.UseCase(name: 'Default (5m TTL)', type: CodePreviewPanel)
+Widget codePreviewDefaultUseCase(BuildContext context) {
+  return SizedBox(
+    width: 400,
+    height: 260,
+    child: CodePreviewPanel(
+      details: RequestDetails(ttl: const Duration(minutes: 5)),
+    ),
+  );
+}
+
+@widgetbook.UseCase(name: 'Full Query (allowExpired)', type: CodePreviewPanel)
+Widget codePreviewFullUseCase(BuildContext context) {
+  return SizedBox(
+    width: 400,
+    height: 320,
+    child: CodePreviewPanel(
+      details: RequestDetails(
+        requestType: .refresh,
+        filter: const GameFilter(
+          titleQuery: 'zelda',
+          genre: .rpg,
+          platform: .switchConsole,
+        ),
+        pagination: Pagination.page(2, pageSize: 6),
+        ttl: const Duration(seconds: 30),
+        allowExpired: true,
+      ),
+    ),
+  );
+}
+
+@widgetbook.UseCase(name: 'Collapsible Code + Logs', type: InspectorSidebar)
+Widget inspectorSidebarUseCase(BuildContext context) {
+  final store = OperationLogStore()
+    ..log(LogCategory.operation, 'Repository.getItems(requestType: global)')
+    ..log(LogCategory.server, 'Remote GET /games → 24 records');
+  return SizedBox(
+    width: 400,
+    height: 700,
+    child: InspectorSidebar(
+      details: RequestDetails(
+        requestType: .local,
+        filter: const GameFilter(titleQuery: 'mario', genre: .platformer),
+        ttl: const Duration(minutes: 5),
+        allowExpired: true,
+      ),
+      logStore: store,
+    ),
   );
 }

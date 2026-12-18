@@ -5,7 +5,7 @@ import 'package:example/data/game_repository.dart';
 import 'package:example/data/log_store.dart';
 import 'package:example/models/video_game.dart';
 import 'package:example/ui/widgets/game_form.dart';
-import 'package:example/ui/widgets/log_panel.dart';
+import 'package:example/ui/widgets/inspector_sidebar.dart';
 import 'package:example/ui/widgets/source_viewer.dart';
 import 'package:example/ui/widgets/ttl_indicator.dart';
 import 'package:flutter/widgets.dart';
@@ -64,6 +64,12 @@ class _ExplorerPageState extends State<ExplorerPage> {
   // Independent source snapshots
   List<VideoGame> _hiveItems = const [];
   List<VideoGame> _serverItems = const [];
+
+  // Resizable right sidebar width on wide screens
+  static const double _defaultSidebarWidth = 400;
+  static const double _minSidebarWidth = 280;
+  static const double _minMainPaneWidth = 480;
+  double _sidebarWidth = _defaultSidebarWidth;
 
   Duration? get _currentTtl {
     if (_ttlUnit == _TtlUnit.none) return null;
@@ -146,7 +152,9 @@ class _ExplorerPageState extends State<ExplorerPage> {
   RequestDetails _buildListDetails() {
     final titleText = _titleSearchController.text.trim();
     final filter =
-        (titleText.isNotEmpty || _genreFilter != null || _platformFilter != null)
+        (titleText.isNotEmpty ||
+            _genreFilter != null ||
+            _platformFilter != null)
         ? GameFilter(
             titleQuery: titleText.isEmpty ? null : titleText,
             genre: _genreFilter,
@@ -342,7 +350,16 @@ class _ExplorerPageState extends State<ExplorerPage> {
   Widget build(BuildContext context) {
     final theme = UnaTheme.of(context);
     final scheme = theme.colorScheme;
-    final isWide = MediaQuery.sizeOf(context).width >= 960;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final isWide = screenWidth >= 960;
+    final maxSidebarWidth = (screenWidth - _minMainPaneWidth).clamp(
+      _minSidebarWidth,
+      900.0,
+    );
+    final effectiveSidebarWidth = _sidebarWidth.clamp(
+      _minSidebarWidth,
+      maxSidebarWidth,
+    );
     final isOnline = widget.repository.connectivityService.isOnline;
     final sim500 = widget.repository.serverSource.simulateServerError;
     final pendingCount = widget.repository.retryPolicy.pendingOperations.length;
@@ -398,11 +415,17 @@ class _ExplorerPageState extends State<ExplorerPage> {
           },
         );
       default:
-        activeBody = OperationLogPanel(logStore: widget.logStore);
+        activeBody = InspectorSidebar(
+          details: _buildListDetails(),
+          logStore: widget.logStore,
+          showLeftBorder: false,
+        );
     }
 
     return UnaScaffold(
       appBar: UnaAppBar(
+        maxWidth: double.infinity,
+        centerTitle: false,
         title: UnaRow(
           gap: GapSize.sm,
           mainAxisSize: MainAxisSize.min,
@@ -410,7 +433,7 @@ class _ExplorerPageState extends State<ExplorerPage> {
             const Text('🕹️'),
             Flexible(
               child: Text(
-                'Arcade Vault · dash_data_layer',
+                'Arcade Vault · Dash Data Layer',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.large.copyWith(
@@ -514,101 +537,121 @@ class _ExplorerPageState extends State<ExplorerPage> {
       body: SafeArea(
         child: Row(
           children: [
-          Expanded(
-            flex: 3,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: UnaTabBar<int>(
-                    value: effectiveTab,
-                    expandTabs: false,
-                    onChanged: (idx) {
-                      setState(() => _selectedTab = idx);
-                      _refreshSourceSnapshots();
-                    },
-                    tabs: [
-                      UnaTab(
-                        value: 0,
-                        child: UnaRow(
-                          gap: GapSize.xs,
-                          mainAxisSize: MainAxisSize.min,
-                          children: const [
-                            PhosphorIcon(
-                              PhosphorIconsRegular.gameController,
-                              size: 16,
-                            ),
-                            Text('Client App'),
-                          ],
-                        ),
-                      ),
-                      UnaTab(
-                        value: 1,
-                        child: UnaRow(
-                          gap: GapSize.xs,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const PhosphorIcon(
-                              PhosphorIconsRegular.database,
-                              size: 16,
-                            ),
-                            const Text('Local Cache'),
-                            UnaBadge.secondary(
-                              child: Text('${_hiveItems.length}'),
-                            ),
-                          ],
-                        ),
-                      ),
-                      UnaTab(
-                        value: 2,
-                        child: UnaRow(
-                          gap: GapSize.xs,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const PhosphorIcon(
-                              PhosphorIconsRegular.cloud,
-                              size: 16,
-                            ),
-                            const Text('Server DB'),
-                            UnaBadge.secondary(
-                              child: Text('${_serverItems.length}'),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (!isWide)
+            Expanded(
+              flex: 3,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: UnaTabBar<int>(
+                      value: effectiveTab,
+                      expandTabs: false,
+                      onChanged: (idx) {
+                        setState(() => _selectedTab = idx);
+                        _refreshSourceSnapshots();
+                      },
+                      tabs: [
                         UnaTab(
-                          value: 3,
+                          value: 0,
+                          child: UnaRow(
+                            gap: GapSize.xs,
+                            mainAxisSize: MainAxisSize.min,
+                            children: const [
+                              PhosphorIcon(
+                                PhosphorIconsRegular.gameController,
+                                size: 16,
+                              ),
+                              Text('Client App'),
+                            ],
+                          ),
+                        ),
+                        UnaTab(
+                          value: 1,
                           child: UnaRow(
                             gap: GapSize.xs,
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               const PhosphorIcon(
-                                PhosphorIconsRegular.terminal,
+                                PhosphorIconsRegular.database,
                                 size: 16,
                               ),
-                              const Text('Logs'),
+                              const Text('Local Cache'),
                               UnaBadge.secondary(
-                                child: Text('${widget.logStore.entries.length}'),
+                                child: Text('${_hiveItems.length}'),
                               ),
                             ],
                           ),
                         ),
-                    ],
+                        UnaTab(
+                          value: 2,
+                          child: UnaRow(
+                            gap: GapSize.xs,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const PhosphorIcon(
+                                PhosphorIconsRegular.cloud,
+                                size: 16,
+                              ),
+                              const Text('Server DB'),
+                              UnaBadge.secondary(
+                                child: Text('${_serverItems.length}'),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (!isWide)
+                          UnaTab(
+                            value: 3,
+                            child: UnaRow(
+                              gap: GapSize.xs,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const PhosphorIcon(
+                                  PhosphorIconsRegular.code,
+                                  size: 16,
+                                ),
+                                const Text('Code & Logs'),
+                                UnaBadge.secondary(
+                                  child: Text(
+                                    '${widget.logStore.entries.length}',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
+                  const UnaDivider(margin: EdgeInsets.zero),
+                  Expanded(child: activeBody),
+                ],
+              ),
+            ),
+            if (isWide) ...[
+              _HorizontalResizeHandle(
+                onDragDelta: (dx) {
+                  setState(() {
+                    _sidebarWidth = (_sidebarWidth - dx).clamp(
+                      _minSidebarWidth,
+                      maxSidebarWidth,
+                    );
+                  });
+                },
+                onDoubleTap: () {
+                  setState(() => _sidebarWidth = _defaultSidebarWidth);
+                },
+              ),
+              SizedBox(
+                width: effectiveSidebarWidth,
+                child: InspectorSidebar(
+                  details: _buildListDetails(),
+                  logStore: widget.logStore,
+                  showLeftBorder: false,
                 ),
-                const UnaDivider(margin: EdgeInsets.zero),
-                Expanded(child: activeBody),
-              ],
-            ),
-          ),
-          if (isWide)
-            SizedBox(
-              width: 400,
-              child: OperationLogPanel(logStore: widget.logStore),
-            ),
-        ],
+              ),
+            ],
+          ],
         ),
       ),
     );
@@ -896,7 +939,7 @@ class _ExplorerPageState extends State<ExplorerPage> {
           const UnaCard(
             child: UnaEmpty(
               icon: Text('🎮', style: TextStyle(fontSize: 32)),
-              title: Text('Ready to explore dash_data_layer!'),
+              title: Text('Ready to explore Dash Data Layer!'),
               description: Text(
                 '1. Click "Load Games" (default 5m TTL, or click 5s to watch '
                 'TTL expire live!).\n'
@@ -1024,6 +1067,72 @@ class _ExplorerPageState extends State<ExplorerPage> {
             }).toList(),
           ),
       ],
+    );
+  }
+}
+
+class _HorizontalResizeHandle extends StatefulWidget {
+  const _HorizontalResizeHandle({
+    required this.onDragDelta,
+    required this.onDoubleTap,
+  });
+
+  final ValueChanged<double> onDragDelta;
+  final VoidCallback onDoubleTap;
+
+  @override
+  State<_HorizontalResizeHandle> createState() =>
+      _HorizontalResizeHandleState();
+}
+
+class _HorizontalResizeHandleState extends State<_HorizontalResizeHandle> {
+  bool _hovered = false;
+  bool _dragging = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = UnaTheme.of(context).colorScheme;
+    final active = _hovered || _dragging;
+
+    return Semantics(
+      label: 'Resize sidebar',
+      child: MouseRegion(
+        cursor: SystemMouseCursors.resizeColumn,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          key: const ValueKey('sidebar-horizontal-resize-handle'),
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: (_) => setState(() => _dragging = true),
+          onHorizontalDragUpdate: (details) =>
+              widget.onDragDelta(details.delta.dx),
+          onHorizontalDragEnd: (_) => setState(() => _dragging = false),
+          onHorizontalDragCancel: () => setState(() => _dragging = false),
+          onDoubleTap: widget.onDoubleTap,
+          child: SizedBox(
+            width: 8,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Container(
+                  width: active ? 2 : 1,
+                  color: active ? scheme.primary : scheme.border,
+                ),
+                Container(
+                  width: 4,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: active
+                        ? scheme.primary
+                        : scheme.mutedForeground.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

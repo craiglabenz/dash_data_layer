@@ -43,7 +43,7 @@ class ArcadeVaultApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return UnaApp(
-      title: 'Arcade Vault · dash_data_layer Explorer',
+      title: 'Arcade Vault · Dash Data Layer Explorer',
       debugShowCheckedModeBanner: false,
       themeMode: UnaThemeMode.system,
       theme: ArcadeVaultTheme.light,

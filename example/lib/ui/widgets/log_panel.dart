@@ -8,9 +8,13 @@ class OperationLogPanel extends StatefulWidget {
   const OperationLogPanel({
     super.key,
     required this.logStore,
+    this.showHeader = true,
+    this.showLeftBorder = true,
   });
 
   final OperationLogStore logStore;
+  final bool showHeader;
+  final bool showLeftBorder;
 
   @override
   State<OperationLogPanel> createState() => _OperationLogPanelState();
@@ -56,43 +60,46 @@ class _OperationLogPanelState extends State<OperationLogPanel> {
         return DecoratedBox(
           decoration: BoxDecoration(
             color: scheme.card,
-            border: Border(left: BorderSide(color: scheme.border)),
+            border: widget.showLeftBorder
+                ? Border(left: BorderSide(color: scheme.border))
+                : null,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 8, 6),
-                child: UnaRow(
-                  gap: GapSize.sm,
-                  children: [
-                    PhosphorIcon(
-                      PhosphorIconsRegular.terminal,
-                      size: 16,
-                      color: scheme.foreground,
-                    ),
-                    Expanded(
-                      child: Text(
-                        'Operation & Retry Log (${entries.length})',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.small.copyWith(
-                          fontWeight: FontWeight.w600,
+              if (widget.showHeader)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 8, 6),
+                  child: UnaRow(
+                    gap: GapSize.sm,
+                    children: [
+                      PhosphorIcon(
+                        PhosphorIconsRegular.terminal,
+                        size: 16,
+                        color: scheme.foreground,
+                      ),
+                      Expanded(
+                        child: Text(
+                          'Operation & Retry Log (${entries.length})',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.small.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                    ),
-                    UnaIconButton.ghost(
-                      tooltip: 'Clear log',
-                      semanticLabel: 'Clear log',
-                      size: UnaButtonSize.sm,
-                      icon: const PhosphorIcon(PhosphorIconsRegular.broom),
-                      onPressed: widget.logStore.entries.isEmpty
-                          ? null
-                          : widget.logStore.clear,
-                    ),
-                  ],
+                      UnaIconButton.ghost(
+                        tooltip: 'Clear log',
+                        semanticLabel: 'Clear log',
+                        size: UnaButtonSize.sm,
+                        icon: const PhosphorIcon(PhosphorIconsRegular.broom),
+                        onPressed: widget.logStore.entries.isEmpty
+                            ? null
+                            : widget.logStore.clear,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(
@@ -167,8 +174,9 @@ class _OperationLogPanelState extends State<OperationLogPanel> {
                                   ),
                                   Text(
                                     _formatTime(entry.timestamp),
-                                    style: theme.textTheme.caption.copyWith(
-                                      fontFamily: 'monospace',
+                                    style: TextStyle(
+                                      fontFamily: 'JetBrainsMono',
+                                      fontSize: theme.textTheme.caption.fontSize,
                                       color: scheme.mutedForeground,
                                     ),
                                   ),
