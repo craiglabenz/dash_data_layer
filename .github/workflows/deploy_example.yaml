@@ -1,0 +1,74 @@
+name: deploy_example
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'example/**'
+      - 'packages/data_layer/**'
+      - 'packages/data_layer_hive/**'
+      - '.github/workflows/deploy_example.yaml'
+      - '!**/*.md'
+      - '!**/LICENSE'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build & test example web app
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: example
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Cache pub dependencies
+        uses: actions/cache@v6
+        with:
+          path: ~/.pub-cache
+          key: ${{ runner.os }}-flutter-pub-example-${{ hashFiles('example/pubspec.yaml', 'packages/data_layer/pubspec.yaml', 'packages/data_layer_hive/pubspec.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-flutter-pub-example-
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Build web app
+        run: flutter build web --release --base-href /dash_data_layer/ --no-tree-shake-icons
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: example/build/web
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
