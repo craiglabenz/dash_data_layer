@@ -221,66 +221,91 @@ class GameRepository extends Repository<VideoGame> with ChangeNotifier {
     notifyListeners();
   }
 
-  Future<List<VideoGame>> fetchGames({
+  Future<(List<VideoGame> items, bool isStale)> fetchGames({
     required RequestDetails details,
   }) async {
     logStore.log(
       LogCategory.operation,
-      'Repository.getItems(requestType: ${details.requestType.name})',
+      details.allowExpired == true
+          ? 'Repository.getItemsAllowExpired(requestType: ${details.requestType.name})'
+          : 'Repository.getItems(requestType: ${details.requestType.name})',
       detail:
           'filter=${details.filter ?? 'none'}, '
           'page=${details.pagination?.page ?? 'all'}, '
           'ttl=${details.ttl?.inSeconds != null ? '${details.ttl!.inSeconds}s' : 'none'}, '
           'allowExpired=${details.allowExpired ?? false}',
     );
-    final items = await getItems(details: details);
+    final (items, isStale) = details.allowExpired == true
+        ? await getItemsAllowExpired(details: details)
+        : (await getItems(details: details), false);
     logStore.log(
       LogCategory.operation,
-      'Repository.getItems → returned ${items.length} games',
+      'Repository.getItems → returned ${items.length} games'
+      '${isStale ? ' (STALE)' : ''}',
     );
     notifyListeners();
-    return items;
+    return (items, isStale);
   }
 
-  Future<VideoGame?> fetchGameById(
+  Future<(VideoGame? item, bool isStale)> fetchGameById(
     String id, {
     required RequestDetails details,
   }) async {
     logStore.log(
       LogCategory.operation,
-      'Repository.getById("$id", requestType: ${details.requestType.name})',
+      details.allowExpired == true
+          ? 'Repository.getByIdAllowExpired("$id", requestType: ${details.requestType.name})'
+          : 'Repository.getById("$id", requestType: ${details.requestType.name})',
     );
-    final item = await getById(id, details: details);
+    final (item, isStale) = details.allowExpired == true
+        ? await getByIdAllowExpired(id, details: details)
+        : (await getById(id, details: details), false);
     logStore.log(
       LogCategory.operation,
       item != null
           ? 'Repository.getById("$id") → "${item.title}"'
+                '${isStale ? ' (STALE)' : ''}'
           : 'Repository.getById("$id") → null (not found or offline)',
       isError: item == null,
     );
     notifyListeners();
-    return item;
+    return (item, isStale);
   }
 
-  Future<(List<VideoGame>, Set<String>)> fetchGamesByIds(
+  Future<(List<VideoGame> items, Set<String> missingIds, bool isStale)>
+  fetchGamesByIds(
     Set<String> ids, {
     required RequestDetails details,
   }) async {
     logStore.log(
       LogCategory.operation,
-      'Repository.getByIds(${ids.join(", ")}, '
-      'requestType: ${details.requestType.name})',
+      details.allowExpired == true
+          ? 'Repository.getByIdsAllowExpired(${ids.join(", ")}, '
+                'requestType: ${details.requestType.name})'
+          : 'Repository.getByIds(${ids.join(", ")}, '
+                'requestType: ${details.requestType.name})',
     );
-    final result = await getByIds(ids, details: details);
+    final List<VideoGame> items;
+    final Set<String> missingIds;
+    final bool isStale;
+    if (details.allowExpired == true) {
+      (items, missingIds, isStale) = await getByIdsAllowExpired(
+        ids,
+        details: details,
+      );
+    } else {
+      (items, missingIds) = await getByIds(ids, details: details);
+      isStale = false;
+    }
     logStore.log(
       LogCategory.operation,
-      'Repository.getByIds → ${result.$1.length} found, '
-      '${result.$2.length} missing',
-      detail: result.$2.isEmpty ? null : 'missingIds: ${result.$2.join(", ")}',
-      isError: result.$2.isNotEmpty,
+      'Repository.getByIds → ${items.length} found, '
+      '${missingIds.length} missing${isStale ? ' (STALE)' : ''}',
+      detail: missingIds.isEmpty ? null : 'missingIds: ${missingIds.join(", ")}',
+      isError: missingIds.isNotEmpty,
     );
     notifyListeners();
-    return result;
+    return (items, missingIds, isStale);
   }
 
   Future<VideoGame?> saveGame(

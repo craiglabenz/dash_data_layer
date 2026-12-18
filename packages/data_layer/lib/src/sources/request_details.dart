@@ -241,18 +241,44 @@ class RequestDetails extends Equatable {
   /// global list alongside any sliced / filtered lists.
   RequestDetails get empty => RequestDetails(requestType: requestType);
 
+  static const _unset = Object();
+
+  /// Returns a copy of this [RequestDetails] with the given fields replaced.
+  ///
+  /// Nullable fields ([allowExpired], [filter], [pagination], [ttl]) use a
+  /// private sentinel so callers can explicitly pass `null` to clear them
+  /// while omitting them preserves the current value.
+  RequestDetails copyWith({
+    Object? allowExpired = _unset,
+    Object? filter = _unset,
+    bool? forceInsert,
+    Object? pagination = _unset,
+    RequestType? requestType,
+    bool? shouldRetry,
+    Object? ttl = _unset,
+  }) => RequestDetails(
+    allowExpired: identical(allowExpired, _unset)
+        ? this.allowExpired
+        : allowExpired as bool?,
+    filter: identical(filter, _unset) ? this.filter : filter as Filter?,
+    forceInsert: forceInsert ?? this.forceInsert,
+    pagination: identical(pagination, _unset)
+        ? this.pagination
+        : pagination as Pagination?,
+    requestType: requestType ?? this.requestType,
+    shouldRetry: shouldRetry ?? this.shouldRetry,
+    ttl: identical(ttl, _unset) ? this.ttl : ttl as Duration?,
+  );
+
   /// Equivalent [RequestDetails] but for the removal of a global or refresh
   /// [RequestType].
   ///
   /// [shouldRetry] is also not copied, as that has no impact on local
   /// operations.
-  RequestDetails localCopy({bool? allowExpired}) => RequestDetails(
+  RequestDetails localCopy({bool? allowExpired}) => copyWith(
     allowExpired: allowExpired ?? this.allowExpired,
-    forceInsert: forceInsert,
     requestType: .local,
-    pagination: pagination,
-    filter: filter,
-    ttl: ttl,
+    shouldRetry: true,
   );
 
   @override

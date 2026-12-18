@@ -121,15 +121,7 @@ class SourceList<T> extends DataContract<T>
   ) {
     if (source is LocalSource<T> && operation.details.allowExpired == true) {
       return operation.copyWith(
-        details: RequestDetails(
-          allowExpired: false,
-          filter: operation.details.filter,
-          forceInsert: operation.details.forceInsert,
-          requestType: operation.details.requestType,
-          pagination: operation.details.pagination,
-          shouldRetry: operation.details.shouldRetry,
-          ttl: operation.details.ttl,
-        ),
+        details: operation.details.copyWith(allowExpired: false),
       );
     }
     return operation;
@@ -811,15 +803,7 @@ class SourceList<T> extends DataContract<T>
     }
     final fallbackDetails =
         operation.details.requestType == RequestType.allLocal
-        ? RequestDetails(
-            allowExpired: true,
-            filter: operation.details.filter,
-            forceInsert: operation.details.forceInsert,
-            requestType: RequestType.allLocal,
-            pagination: operation.details.pagination,
-            shouldRetry: operation.details.shouldRetry,
-            ttl: operation.details.ttl,
-          )
+        ? operation.details.copyWith(allowExpired: true)
         : operation.details.localCopy(allowExpired: true);
     final fallbackOp = operation.copyWith(details: fallbackDetails);
     for (final source in sources.whereType<LocalSource<T>>()) {

@@ -42,13 +42,14 @@ void main() {
     expect(await repository.inspectHiveCache(), isEmpty);
     expect(await repository.inspectServerDatabase(), hasLength(24));
 
-    final page1 = await repository.fetchGames(
+    final (page1, isStale) = await repository.fetchGames(
       details: RequestDetails(
         requestType: RequestType.global,
         pagination: Pagination.page(1, pageSize: 6),
       ),
     );
     expect(page1, hasLength(6));
+    expect(isStale, isFalse);
     expect(await repository.inspectHiveCache(), hasLength(6));
   });
 
@@ -68,11 +69,12 @@ void main() {
     expect(await repository.inspectServerDatabase(), hasLength(25));
     expect(await repository.inspectHiveCache(), isEmpty);
 
-    final fetched = await repository.fetchGameById(
+    final (fetched, isStale) = await repository.fetchGameById(
       'game-99',
       details: RequestDetails(requestType: RequestType.global),
     );
     expect(fetched?.title, 'Hollow Knight: Silksong');
+    expect(isStale, isFalse);
     expect(await repository.inspectHiveCache(), hasLength(1));
   });
 
@@ -162,7 +164,7 @@ void main() {
     );
 
     // Fetch via Repository with GameFilter(titleQuery: ...) to populate Hive.
-    final fetched = await repository.fetchGames(
+    final (fetched, _) = await repository.fetchGames(
       details: RequestDetails(
         requestType: RequestType.global,
         filter: const GameFilter(titleQuery: 'ZELDA'),
@@ -178,7 +180,7 @@ void main() {
 
   test('server-side edit makes local cache stale until refreshed', () async {
     // Populate local cache with game-01 (default 5-minute TTL).
-    final initial = await repository.fetchGameById(
+    final (initial, _) = await repository.fetchGameById(
       'game-01',
       details: RequestDetails(
         requestType: RequestType.global,
@@ -197,14 +199,14 @@ void main() {
     );
 
     // Local cache still holds the stale version.
-    final cached = await repository.fetchGameById(
+    final (cached, _) = await repository.fetchGameById(
       'game-01',
       details: RequestDetails(requestType: RequestType.global),
     );
     expect(cached?.rating, 97);
 
     // RequestType.refresh fetches the updated record and refreshes L1/L2.
-    final refreshed = await repository.fetchGameById(
+    final (refreshed, _) = await repository.fetchGameById(
       'game-01',
       details: RequestDetails(requestType: RequestType.refresh),
     );

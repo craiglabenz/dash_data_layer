@@ -171,7 +171,7 @@ class _ExplorerPageState extends State<ExplorerPage> {
       _statusBanner = null;
     });
     try {
-      final items = await widget.repository.fetchGames(
+      final (items, isStale) = await widget.repository.fetchGames(
         details: _buildListDetails(),
       );
       if (!mounted) return;
@@ -180,7 +180,8 @@ class _ExplorerPageState extends State<ExplorerPage> {
         _statusBanner =
             'Loaded ${items.length} game${items.length == 1 ? '' : 's'} '
             'via RequestType.${_requestType.name} '
-            '(TTL: ${_currentTtl != null ? TtlIndicator.formatDuration(_currentTtl!) : 'none'})';
+            '(TTL: ${_currentTtl != null ? TtlIndicator.formatDuration(_currentTtl!) : 'none'})'
+            '${isStale ? ' · STALE (served from expired cache)' : ''}';
       });
     } finally {
       if (mounted) setState(() => _loadingClient = false);
@@ -198,7 +199,7 @@ class _ExplorerPageState extends State<ExplorerPage> {
       final effectiveType = _requestType == RequestType.allLocal
           ? RequestType.local
           : _requestType;
-      final (items, missing) = await widget.repository.fetchGamesByIds(
+      final (items, missing, isStale) = await widget.repository.fetchGamesByIds(
         staffPickIds,
         details: RequestDetails(
           requestType: effectiveType,
@@ -209,10 +210,13 @@ class _ExplorerPageState extends State<ExplorerPage> {
       if (!mounted) return;
       setState(() {
         _clientGames = items;
+        final staleSuffix = isStale ? ' · STALE (expired cache)' : '';
         _statusBanner = missing.isEmpty
             ? 'Staff Picks (getByIds): loaded all ${items.length} games!'
+                  '$staleSuffix'
             : 'Staff Picks (getByIds): ${items.length} found, '
-                  '${missing.length} missing (${missing.join(", ")})';
+                  '${missing.length} missing (${missing.join(", ")})'
+                  '$staleSuffix';
       });
     } finally {
       if (mounted) setState(() => _loadingClient = false);
@@ -225,7 +229,7 @@ class _ExplorerPageState extends State<ExplorerPage> {
     final effectiveType = _requestType == RequestType.allLocal
         ? RequestType.local
         : _requestType;
-    final fetched = await widget.repository.fetchGameById(
+    final (fetched, isStale) = await widget.repository.fetchGameById(
       game.id!,
       details: RequestDetails(
         requestType: effectiveType,
@@ -244,12 +248,13 @@ class _ExplorerPageState extends State<ExplorerPage> {
     _showToast(
       fetched != null
           ? 'getById("${game.id}") → ${fetched.title}'
+                '${isStale ? ' (STALE)' : ''}'
           : 'getById("${game.id}") → null',
       description: fetched != null
           ? 'Score ${fetched.rating} · ${fetched.studio}'
           : 'Not cached locally or offline',
       variant: fetched != null
-          ? UnaToastVariant.success
+          ? (isStale ? UnaToastVariant.warning : UnaToastVariant.success)
           : UnaToastVariant.warning,
     );
     await _refreshSourceSnapshots();

@@ -40,10 +40,25 @@ class Repository<T> with ReadinessMixin<void> {
   /// {@endtemplate}
   final DateTime Function() getTime;
 
-  /// {@template Repository.getById}
-  /// Loads an item by the given [id] if it exists.
-  /// {@endtemplate}
-  Future<T?> getById(String id, {RequestDetails? details}) async {
+  void _assertNotDroppingStale(
+    RequestDetails? details,
+    String methodName,
+    String allowExpiredAlternative,
+  ) {
+    assert(
+      !(details?.allowExpired ?? sourceList.allowExpiredByDefault),
+      '$methodName() discards `isStale`, but allowExpired is enabled '
+      '(RequestDetails.allowExpired=${details?.allowExpired}, '
+      'SourceList.allowExpiredByDefault=${sourceList.allowExpiredByDefault}). '
+      'Call $allowExpiredAlternative() instead to receive `isStale`, or '
+      'explicitly pass RequestDetails(allowExpired: false).',
+    );
+  }
+
+  Future<(T? item, bool isStale)> _getById(
+    String id, {
+    RequestDetails? details,
+  }) async {
     await ready;
     final result = await sourceList.getById(
       ReadOperation<T>(
@@ -55,12 +70,33 @@ class Repository<T> with ReadinessMixin<void> {
     );
     switch (result) {
       case ReadSuccess<T>():
-        return result.itemOrRaise();
+        return (result.itemOrRaise(), result.isStale);
       case ReadFailure<T>():
         _log.info('Failed to read $T with Id $id :: $result.error');
-        return null;
+        return (null, false);
     }
   }
+
+  /// {@template Repository.getById}
+  /// Loads an item by the given [id] if it exists.
+  /// {@endtemplate}
+  Future<T?> getById(String id, {RequestDetails? details}) async {
+    _assertNotDroppingStale(details, 'getById', 'getByIdAllowExpired');
+    return (await _getById(id, details: details)).$1;
+  }
+
+  /// Loads an item by the given [id], falling back to expired cached data if
+  /// fresh data is unavailable.
+  ///
+  /// Returns `(item, isStale)` where `isStale` is `true` if `item` was served
+  /// from an expired cache entry.
+  Future<(T? item, bool isStale)> getByIdAllowExpired(
+    String id, {
+    RequestDetails? details,
+  }) => _getById(
+    id,
+    details: (details ?? RequestDetails.read()).copyWith(allowExpired: true),
+  );
 
   /// {@template Repository.watch}
   /// Opens a live stream for the item with the given [id].
@@ -87,11 +123,7 @@ class Repository<T> with ReadinessMixin<void> {
         });
   }
 
-  /// {@template Repository.getByIds}
-  /// Loads all items in the given Id set. If any Ids were not fulfilled, they
-  /// are included in `missingIds`.
-  /// {@endtemplate}
-  Future<(List<T> items, Set<String> missingIds)> getByIds(
+  Future<(List<T> items, Set<String> missingIds, bool isStale)> _getByIds(
     Set<String> ids, {
     RequestDetails? details,
   }) async {
@@ -107,14 +139,45 @@ class Repository<T> with ReadinessMixin<void> {
     switch (result) {
       case ReadListSuccess<T>():
         final success = result.getOrRaise();
-        return (success.items.toList(), success.missingItemIds);
+        return (
+          success.items.toList(),
+          success.missingItemIds,
+          success.isStale,
+        );
       case ReadListFailure<T>():
         _log.info(
           'Failed to load $T with Ids $ids :: ${result.errorOrRaise()}',
         );
-        return (<T>[], ids);
+        return (<T>[], ids, false);
     }
   }
+
+  /// {@template Repository.getByIds}
+  /// Loads all items in the given Id set. If any Ids were not fulfilled, they
+  /// are included in `missingIds`.
+  /// {@endtemplate}
+  Future<(List<T> items, Set<String> missingIds)> getByIds(
+    Set<String> ids, {
+    RequestDetails? details,
+  }) async {
+    _assertNotDroppingStale(details, 'getByIds', 'getByIdsAllowExpired');
+    final (items, missingIds, _) = await _getByIds(ids, details: details);
+    return (items, missingIds);
+  }
+
+  /// Loads all items in the given Id set, falling back to expired cached data
+  /// for any Ids unavailable from fresh sources.
+  ///
+  /// Returns `(items, missingIds, isStale)` where `isStale` is `true` if any
+  /// returned items came from expired cache entries.
+  Future<(List<T> items, Set<String> missingIds, bool isStale)>
+  getByIdsAllowExpired(
+    Set<String> ids, {
+    RequestDetails? details,
+  }) => _getByIds(
+    ids,
+    details: (details ?? RequestDetails.read()).copyWith(allowExpired: true),
+  );
 
   /// Opens a live stream for all items in the given Id set.
   Stream<(List<T> items, Set<String> missingIds)> watchByIds(
@@ -145,11 +208,9 @@ class Repository<T> with ReadinessMixin<void> {
         });
   }
 
-  /// {@template Repository.getItems}
-  /// Loads all items that match the given request [details], or the default
-  /// [RequestDetails.read] object if not given.
-  /// {@endtemplate}
-  Future<List<T>> getItems({RequestDetails? details}) async {
+  Future<(List<T> items, bool isStale)> _getItems({
+    RequestDetails? details,
+  }) async {
     await ready;
     final result = await sourceList.getItems(
       ReadListOperation(
@@ -160,11 +221,31 @@ class Repository<T> with ReadinessMixin<void> {
     );
     switch (result) {
       case ReadListSuccess<T>():
-        return result.itemsOrRaise();
+        return (result.itemsOrRaise(), result.isStale);
       case ReadListFailure<T>():
-        return <T>[];
+        return (<T>[], false);
     }
   }
+
+  /// {@template Repository.getItems}
+  /// Loads all items that match the given request [details], or the default
+  /// [RequestDetails.read] object if not given.
+  /// {@endtemplate}
+  Future<List<T>> getItems({RequestDetails? details}) async {
+    _assertNotDroppingStale(details, 'getItems', 'getItemsAllowExpired');
+    return (await _getItems(details: details)).$1;
+  }
+
+  /// Loads all items matching [details], falling back to expired cached data
+  /// if fresh data is unavailable.
+  ///
+  /// Returns `(items, isStale)` where `isStale` is `true` if `items` were
+  /// served from an expired cache entry.
+  Future<(List<T> items, bool isStale)> getItemsAllowExpired({
+    RequestDetails? details,
+  }) => _getItems(
+    details: (details ?? RequestDetails.read()).copyWith(allowExpired: true),
+  );
 
   /// {@template Repository.watchList}
   /// Opens a live stream for all items that match the given request [details],
