@@ -47,7 +47,7 @@ final directories = <_widgetbook.WidgetbookNode>[
             name: 'SourceViewer',
             useCases: [
               _widgetbook.WidgetbookUseCase(
-                name: 'Local Memory Source',
+                name: 'Local Hive Source',
                 builder: _example_widgetbook_use_cases.sourceViewerLocalUseCase,
               ),
               _widgetbook.WidgetbookUseCase(

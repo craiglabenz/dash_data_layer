@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:una/una.dart';
 
 /// Independent, browsable content viewer for a single [Source] layer
-/// (L1 Memory, L2 Hive, or L3 Simulated Server), built with `pkg:una`.
+/// (Local Hive Cache or Simulated Server), built with `pkg:una`.
 class SourceViewer extends StatefulWidget {
   const SourceViewer({
     super.key,
@@ -15,8 +15,7 @@ class SourceViewer extends StatefulWidget {
     required this.icon,
     required this.accentColor,
     required this.items,
-    required this.memoryItemsById,
-    required this.hiveItemsById,
+    required this.localItemsById,
     required this.serverItems,
     required this.isServer,
     required this.now,
@@ -32,8 +31,7 @@ class SourceViewer extends StatefulWidget {
   final IconData icon;
   final Color accentColor;
   final List<VideoGame> items;
-  final Map<String, VideoGame> memoryItemsById;
-  final Map<String, VideoGame> hiveItemsById;
+  final Map<String, VideoGame> localItemsById;
   final List<VideoGame> serverItems;
   final bool isServer;
   final DateTime now;
@@ -85,7 +83,7 @@ class _SourceViewerState extends State<SourceViewer> {
         title: Text('Edit "${game.title}" on Simulated Server'),
         description: const Text(
           'Modifying this record directly on the server simulates another '
-          'client changing remote state. Local L1/L2 caches will hold the '
+          'client changing remote state. The Local Hive cache will hold the '
           'stale version until refreshed or TTL expires.',
         ),
         actions: [
@@ -206,8 +204,8 @@ class _SourceViewerState extends State<SourceViewer> {
             ),
             description: const Text(
               'Writes directly to the simulated remote database without '
-              'touching L1 Memory or L2 Hive. You can also click the edit '
-              'button on any existing card below to make local caches stale.',
+              'touching the Local Hive cache. You can also click the edit '
+              'button on any existing card below to make the local cache stale.',
             ),
             child: Padding(
               padding: const EdgeInsets.only(top: 12),
@@ -276,14 +274,11 @@ class _SourceViewerState extends State<SourceViewer> {
             spacing: 10,
             runSpacing: 10,
             children: displayedItems.map((game) {
-              final memCopy = widget.memoryItemsById[game.id];
-              final hiveCopy = widget.hiveItemsById[game.id];
-              final inMem = memCopy != null;
-              final inHive = hiveCopy != null;
-              final serverOnly = widget.isServer && !inMem && !inHive;
+              final localCopy = widget.localItemsById[game.id];
+              final inLocal = localCopy != null;
+              final serverOnly = widget.isServer && !inLocal;
               final staleLocally =
-                  widget.isServer &&
-                  ((inMem && memCopy != game) || (inHive && hiveCopy != game));
+                  widget.isServer && inLocal && localCopy != game;
               return _SourceRecordCard(
                 game: game,
                 ttlEntry: widget.isServer ? null : widget.ttlEntries[game.id],
@@ -292,14 +287,11 @@ class _SourceViewerState extends State<SourceViewer> {
                     ? () => _openEditServerDialog(game)
                     : null,
                 badges: [
-                  if (serverOnly)
-                    _BadgeSpec('Server Only', scheme.warning),
+                  if (serverOnly) _BadgeSpec('Server Only', scheme.warning),
                   if (staleLocally)
                     _BadgeSpec('Stale Locally', scheme.destructive),
-                  if (widget.isServer && inMem)
-                    _BadgeSpec('In L1 Memory', scheme.success),
-                  if (widget.isServer && inHive)
-                    _BadgeSpec('In L2 Hive', scheme.tint),
+                  if (widget.isServer && inLocal)
+                    _BadgeSpec('Cached Locally', scheme.tint),
                 ],
               );
             }).toList(),

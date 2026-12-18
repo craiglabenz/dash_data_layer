@@ -62,7 +62,6 @@ class _ExplorerPageState extends State<ExplorerPage> {
   String? _statusBanner;
 
   // Independent source snapshots
-  List<VideoGame> _memoryItems = const [];
   List<VideoGame> _hiveItems = const [];
   List<VideoGame> _serverItems = const [];
 
@@ -134,15 +133,13 @@ class _ExplorerPageState extends State<ExplorerPage> {
 
   Future<void> _refreshSourceSnapshots() async {
     final results = await Future.wait([
-      widget.repository.inspectMemoryCache(),
       widget.repository.inspectHiveCache(),
       widget.repository.inspectServerDatabase(),
     ]);
     if (!mounted) return;
     setState(() {
-      _memoryItems = results[0];
-      _hiveItems = results[1];
-      _serverItems = results[2];
+      _hiveItems = results[0];
+      _serverItems = results[1];
     });
   }
 
@@ -312,11 +309,11 @@ class _ExplorerPageState extends State<ExplorerPage> {
         _clientGames = [saved, ..._clientGames];
         _statusBanner =
             'Saved "${saved.title}" (${saved.id}) via Repository.setItem '
-            'across L3 Server, L2 Hive, and L1 Memory!';
+            'to Server DB and Local Hive Cache!';
       });
       _showToast(
         'Saved "${saved.title}"',
-        description: 'Persisted across L3 Server, L2 Hive, and L1 Memory.',
+        description: 'Persisted to Server DB and Local Hive Cache.',
         variant: UnaToastVariant.success,
       );
     } else {
@@ -345,51 +342,26 @@ class _ExplorerPageState extends State<ExplorerPage> {
     final sim500 = widget.repository.serverSource.simulateServerError;
     final pendingCount = widget.repository.retryPolicy.pendingOperations.length;
 
-    final memoryItemsById = {
-      for (final g in _memoryItems)
-        if (g.id != null) g.id!: g,
-    };
-    final hiveItemsById = {
+    final localItemsById = {
       for (final g in _hiveItems)
         if (g.id != null) g.id!: g,
     };
 
-    final tabCount = isWide ? 4 : 5;
+    final tabCount = isWide ? 3 : 4;
     final effectiveTab = _selectedTab.clamp(0, tabCount - 1);
 
     Widget activeBody;
     switch (effectiveTab) {
       case 0:
-        activeBody = _buildClientExplorer(
-          theme,
-          memoryItemsById,
-          hiveItemsById,
-        );
+        activeBody = _buildClientExplorer(theme, localItemsById);
       case 1:
         activeBody = SourceViewer(
-          title: 'L1: LocalMemorySource',
-          subtitle: 'Fast in-memory RAM cache (cleared on app restart)',
-          icon: PhosphorIconsRegular.cpu,
-          accentColor: scheme.success,
-          items: _memoryItems,
-          memoryItemsById: memoryItemsById,
-          hiveItemsById: hiveItemsById,
-          serverItems: _serverItems,
-          isServer: false,
-          now: _now,
-          ttlEntries: widget.repository.memoryTtlEntries,
-          onSearchByTitle: widget.repository.memorySource.searchByTitle,
-          onClear: widget.repository.clearMemoryCache,
-        );
-      case 2:
-        activeBody = SourceViewer(
-          title: 'L2: HiveSource',
+          title: 'Local Cache (HiveSource)',
           subtitle: 'Durable local storage (IndexedDB on web / disk on native)',
           icon: PhosphorIconsRegular.database,
           accentColor: scheme.tint,
           items: _hiveItems,
-          memoryItemsById: memoryItemsById,
-          hiveItemsById: hiveItemsById,
+          localItemsById: localItemsById,
           serverItems: _serverItems,
           isServer: false,
           now: _now,
@@ -397,17 +369,16 @@ class _ExplorerPageState extends State<ExplorerPage> {
           onSearchByTitle: widget.repository.hiveSource.searchByTitle,
           onClear: widget.repository.clearHiveCache,
         );
-      case 3:
+      case 2:
         activeBody = SourceViewer(
-          title: 'L3: Simulated Server (Hive-backed Remote)',
+          title: 'Simulated Server (Hive-backed Remote)',
           subtitle:
               'A Hive-backed LocalSource masquerading as SourceType.remote, '
               'persisting across reloads with 24 seeded fixtures',
           icon: PhosphorIconsRegular.cloud,
           accentColor: scheme.primary,
           items: _serverItems,
-          memoryItemsById: memoryItemsById,
-          hiveItemsById: hiveItemsById,
+          localItemsById: localItemsById,
           serverItems: _serverItems,
           isServer: true,
           now: _now,
@@ -506,14 +477,14 @@ class _ExplorerPageState extends State<ExplorerPage> {
             ),
           ),
           UnaIconButton(
-            tooltip: 'Clear all local caches (L1 Memory + L2 Hive)',
-            semanticLabel: 'Clear all local caches',
+            tooltip: 'Clear Local Hive cache',
+            semanticLabel: 'Clear Local Hive cache',
             icon: const PhosphorIcon(PhosphorIconsRegular.broom),
-            onPressed: widget.repository.clearAllLocalCaches,
+            onPressed: widget.repository.clearHiveCache,
           ),
           UnaTooltip(
             builder: (_) => const Text(
-              'Nuke L1 Memory, L2 Hive, L3 Server DB, and queued retries, '
+              'Nuke Local Hive cache, Server DB, and queued retries, '
               'then re-seed all fixtures',
             ),
             child: UnaButton.outline(
@@ -574,12 +545,12 @@ class _ExplorerPageState extends State<ExplorerPage> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             const PhosphorIcon(
-                              PhosphorIconsRegular.cpu,
+                              PhosphorIconsRegular.database,
                               size: 16,
                             ),
-                            const Text('L1 Memory'),
+                            const Text('Local Cache'),
                             UnaBadge.secondary(
-                              child: Text('${_memoryItems.length}'),
+                              child: Text('${_hiveItems.length}'),
                             ),
                           ],
                         ),
@@ -591,27 +562,10 @@ class _ExplorerPageState extends State<ExplorerPage> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             const PhosphorIcon(
-                              PhosphorIconsRegular.database,
-                              size: 16,
-                            ),
-                            const Text('L2 Hive'),
-                            UnaBadge.secondary(
-                              child: Text('${_hiveItems.length}'),
-                            ),
-                          ],
-                        ),
-                      ),
-                      UnaTab(
-                        value: 3,
-                        child: UnaRow(
-                          gap: GapSize.xs,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const PhosphorIcon(
                               PhosphorIconsRegular.cloud,
                               size: 16,
                             ),
-                            const Text('L3 Server'),
+                            const Text('Server DB'),
                             UnaBadge.secondary(
                               child: Text('${_serverItems.length}'),
                             ),
@@ -620,7 +574,7 @@ class _ExplorerPageState extends State<ExplorerPage> {
                       ),
                       if (!isWide)
                         UnaTab(
-                          value: 4,
+                          value: 3,
                           child: UnaRow(
                             gap: GapSize.xs,
                             mainAxisSize: MainAxisSize.min,
@@ -657,12 +611,10 @@ class _ExplorerPageState extends State<ExplorerPage> {
 
   Widget _buildClientExplorer(
     UnaThemeData theme,
-    Map<String, VideoGame> memoryItemsById,
-    Map<String, VideoGame> hiveItemsById,
+    Map<String, VideoGame> localItemsById,
   ) {
     final scheme = theme.colorScheme;
     final supportsPagination = _requestType != RequestType.allLocal;
-    final memTtls = widget.repository.memoryTtlEntries;
     final hiveTtls = widget.repository.hiveTtlEntries;
 
     return ListView(
@@ -913,9 +865,9 @@ class _ExplorerPageState extends State<ExplorerPage> {
             ],
           ),
           description: const Text(
-            'Runs a full Repository.setItem through SourceList, hitting all '
-            'sources (L3 Server, L2 Hive, and L1 Memory). When Offline or '
-            '500 Errors are enabled, the write queues for automatic retry.',
+            'Runs a full Repository.setItem through SourceList, hitting both '
+            'Server DB and Local Hive Cache. When Offline or 500 Errors are '
+            'enabled, the write queues for automatic retry.',
           ),
           child: Padding(
             padding: const EdgeInsets.only(top: 12),
@@ -943,9 +895,9 @@ class _ExplorerPageState extends State<ExplorerPage> {
               description: Text(
                 '1. Click "Load Games" (default 5m TTL, or click 5s to watch '
                 'TTL expire live!).\n'
-                '2. Visit L3 Server, edit an existing cached game (making '
-                'L1/L2 stale), then use RequestType.refresh here to pull fresh '
-                'data.\n'
+                '2. Visit Server DB, edit an existing cached game (making '
+                'Local Cache stale), then use RequestType.refresh here to pull '
+                'fresh data.\n'
                 '3. Search by title (e.g. "zelda" or "mario") across remote or '
                 'local sources.\n'
                 '4. Toggle Connectivity OFFLINE, boost a score or add a game, '
@@ -958,9 +910,8 @@ class _ExplorerPageState extends State<ExplorerPage> {
             spacing: 12,
             runSpacing: 12,
             children: _clientGames.map((game) {
-              final inMem = memoryItemsById.containsKey(game.id);
-              final inHive = hiveItemsById.containsKey(game.id);
-              final ttlEntry = memTtls[game.id] ?? hiveTtls[game.id];
+              final inLocal = localItemsById.containsKey(game.id);
+              final ttlEntry = hiveTtls[game.id];
               return UnaCard(
                 style: const UnaCardTheme(
                   width: 285,
@@ -1002,21 +953,13 @@ class _ExplorerPageState extends State<ExplorerPage> {
                     Wrap(
                       spacing: 6,
                       children: [
-                        if (inMem)
-                          UnaBadge.outline(
-                            backgroundColor: scheme.success.withValues(
-                              alpha: 0.14,
-                            ),
-                            foregroundColor: scheme.success,
-                            child: const Text('L1 Mem'),
-                          ),
-                        if (inHive)
+                        if (inLocal)
                           UnaBadge.outline(
                             backgroundColor: scheme.tint.withValues(
                               alpha: 0.14,
                             ),
                             foregroundColor: scheme.tint,
-                            child: const Text('L2 Hive'),
+                            child: const Text('Cached Locally'),
                           ),
                       ],
                     ),

@@ -157,15 +157,6 @@ mixin TitleSearchableSource on LocalSource<VideoGame> {
   }
 }
 
-class SearchableMemorySource extends LocalMemorySource<VideoGame>
-    with TitleSearchableSource {
-  SearchableMemorySource({
-    required super.bindings,
-    super.now,
-    super.ttl,
-  });
-}
-
 class SearchableHiveSource extends LocalSource<VideoGame>
     with TitleSearchableSource {
   factory SearchableHiveSource({

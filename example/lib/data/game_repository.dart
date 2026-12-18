@@ -9,14 +9,12 @@ import 'package:example/data/simulated_server_source.dart';
 import 'package:example/models/video_game.dart';
 import 'package:flutter/foundation.dart';
 
-/// Complete 3-tier [Repository] for [VideoGame]s:
-///   L1: [SearchableMemorySource] (RAM cache)
-///   L2: [SearchableHiveSource] (IndexedDB / Disk cache)
-///   L3: [SimulatedServerSource] (Hive-backed fake remote DB seeded with 24 games)
+/// 2-tier [Repository] for [VideoGame]s:
+///   Local: [SearchableHiveSource] (IndexedDB / Disk cache)
+///   Remote: [SimulatedServerSource] (Hive-backed fake remote DB seeded with 24 games)
 class GameRepository extends Repository<VideoGame> with ChangeNotifier {
   GameRepository._({
     required SourceList<VideoGame> sourceList,
-    required this.memorySource,
     required this.hiveSource,
     required this.serverSource,
     required this.connectivityService,
@@ -35,10 +33,6 @@ class GameRepository extends Repository<VideoGame> with ChangeNotifier {
   }) {
     final bindings = VideoGame.bindings;
     final connectivityService = ToggleableConnectivityService(logStore);
-    final memorySource = SearchableMemorySource(
-      bindings: bindings,
-      ttl: defaultCacheTtl,
-    );
     final hiveSource = SearchableHiveSource(
       bindings: bindings,
       hiveInit: hiveInit,
@@ -70,14 +64,13 @@ class GameRepository extends Repository<VideoGame> with ChangeNotifier {
 
     final sourceList = SourceList<VideoGame>(
       bindings: bindings,
-      sources: [memorySource, hiveSource, serverSource],
+      sources: [hiveSource, serverSource],
       connectivityService: connectivityService,
       retryPolicy: retryPolicy,
     );
 
     repo = GameRepository._(
       sourceList: sourceList,
-      memorySource: memorySource,
       hiveSource: hiveSource,
       serverSource: serverSource,
       connectivityService: connectivityService,
@@ -87,7 +80,6 @@ class GameRepository extends Repository<VideoGame> with ChangeNotifier {
     return repo;
   }
 
-  final SearchableMemorySource memorySource;
   final SearchableHiveSource hiveSource;
   final SimulatedServerSource serverSource;
   final ToggleableConnectivityService connectivityService;
@@ -95,7 +87,6 @@ class GameRepository extends Repository<VideoGame> with ChangeNotifier {
   final OperationLogStore logStore;
   late final StreamSubscription<RetryEvent<VideoGame>> _retryEventSub;
 
-  Map<String, CacheTtlEntry> get memoryTtlEntries => memorySource.ttlEntries;
   Map<String, CacheTtlEntry> get hiveTtlEntries => hiveSource.ttlEntries;
 
   void _notify() {
@@ -167,42 +158,25 @@ class GameRepository extends Repository<VideoGame> with ChangeNotifier {
     notifyListeners();
   }
 
-  /// Nukes all local caches (L1 Memory, L2 Hive), the simulated remote Hive
-  /// database (L3), and any pending retries, then re-seeds the initial
-  /// fixtures.
+  /// Nukes the local Hive cache, the simulated remote Hive database, and any
+  /// pending retries, then re-seeds the initial fixtures.
   Future<void> resetAllData() async {
     await Future.wait([
       retryPolicy.clear(),
-      memorySource.clear(),
       hiveSource.clear(),
       serverSource.clear(),
     ]);
     await serverSource.seedIfEmpty(seedVideoGames);
     logStore.log(
       LogCategory.source,
-      'RESET: Cleared L1 Memory, L2 Hive, L3 Server DB, and queued retries; '
+      'RESET: Cleared Local Hive cache, Server DB, and queued retries; '
       're-seeded ${seedVideoGames.length} fixtures',
     );
     notifyListeners();
   }
 
-  /// Independently inspects L1 Memory cache without going through [SourceList].
-  Future<List<VideoGame>> inspectMemoryCache() async {
-    final result = await memorySource.getItems(
-      ReadListOperation<VideoGame>(
-        operationId: 'inspect-memory',
-        details: RequestDetails(requestType: .allLocal, allowExpired: true),
-        createdAt: getTime(),
-      ),
-    );
-    if (result case ReadListSuccess<VideoGame>(:final items)) {
-      return items.toList()
-        ..sort((a, b) => (a.id ?? '').compareTo(b.id ?? ''));
-    }
-    return const [];
-  }
-
-  /// Independently inspects L2 Hive cache without going through [SourceList].
+  /// Independently inspects the Local Hive cache without going through
+  /// [SourceList].
   Future<List<VideoGame>> inspectHiveCache() async {
     final result = await hiveSource.getItems(
       ReadListOperation<VideoGame>(
@@ -222,36 +196,15 @@ class GameRepository extends Repository<VideoGame> with ChangeNotifier {
     return const [];
   }
 
-  /// Independently inspects L3 Simulated Server database.
+  /// Independently inspects the Simulated Server database.
   Future<List<VideoGame>> inspectServerDatabase() =>
       serverSource.inspectAllRecords();
-
-  Future<void> clearMemoryCache() async {
-    await memorySource.clear();
-    logStore.log(
-      LogCategory.source,
-      'Cleared L1 LocalMemorySource cache',
-    );
-    notifyListeners();
-  }
 
   Future<void> clearHiveCache() async {
     await hiveSource.clear();
     logStore.log(
       LogCategory.source,
-      'Cleared L2 HiveSource cache',
-    );
-    notifyListeners();
-  }
-
-  Future<void> clearAllLocalCaches() async {
-    await Future.wait([
-      memorySource.clear(),
-      hiveSource.clear(),
-    ]);
-    logStore.log(
-      LogCategory.source,
-      'Cleared ALL local caches (L1 Memory + L2 Hive)',
+      'Cleared Local Hive cache',
     );
     notifyListeners();
   }

@@ -83,7 +83,7 @@ class SimulatedServerSource extends SearchableHiveSource {
     logStore.log(
       LogCategory.server,
       'Another client added "${saved.title}" (${saved.id}) directly to Server',
-      detail: 'Not in L1 Memory or L2 Hive caches yet.',
+      detail: 'Not in Local Hive cache yet.',
     );
     onDataChanged?.call();
     return saved;
@@ -106,7 +106,7 @@ class SimulatedServerSource extends SearchableHiveSource {
       LogCategory.server,
       'Another client modified "${game.title}" (${game.id}) directly on Server',
       detail:
-          'Local L1/L2 caches still hold the previous version until refreshed '
+          'Local Hive cache still holds the previous version until refreshed '
           'or TTL expires.',
     );
     onDataChanged?.call();

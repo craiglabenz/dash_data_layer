@@ -38,8 +38,7 @@ void main() {
     }
   });
 
-  test('loads from simulated server into L1 Memory and L2 Hive caches', () async {
-    expect(await repository.inspectMemoryCache(), isEmpty);
+  test('loads from simulated server into Local Hive cache', () async {
     expect(await repository.inspectHiveCache(), isEmpty);
     expect(await repository.inspectServerDatabase(), hasLength(24));
 
@@ -50,11 +49,10 @@ void main() {
       ),
     );
     expect(page1, hasLength(6));
-    expect(await repository.inspectMemoryCache(), hasLength(6));
     expect(await repository.inspectHiveCache(), hasLength(6));
   });
 
-  test('server-only record does not appear in local caches until fetched', () async {
+  test('server-only record does not appear in local cache until fetched', () async {
     await repository.serverSource.addServerOnlyRecord(
       const VideoGame(
         id: 'game-99',
@@ -68,7 +66,6 @@ void main() {
     );
 
     expect(await repository.inspectServerDatabase(), hasLength(25));
-    expect(await repository.inspectMemoryCache(), isEmpty);
     expect(await repository.inspectHiveCache(), isEmpty);
 
     final fetched = await repository.fetchGameById(
@@ -76,7 +73,6 @@ void main() {
       details: RequestDetails(requestType: RequestType.global),
     );
     expect(fetched?.title, 'Hollow Knight: Silksong');
-    expect(await repository.inspectMemoryCache(), hasLength(1));
     expect(await repository.inspectHiveCache(), hasLength(1));
   });
 
@@ -156,7 +152,7 @@ void main() {
     },
   );
 
-  test('lowercase title contains search works across all 3 sources', () async {
+  test('lowercase title contains search works across both sources', () async {
     // Server search works immediately across all 24 seeded games.
     final serverMatches = await repository.serverSource.searchByTitle('MaRiO');
     expect(serverMatches, hasLength(2));
@@ -165,7 +161,7 @@ void main() {
       containsAll(['Super Mario Odyssey', 'Super Mario World']),
     );
 
-    // Fetch via Repository with GameFilter(titleQuery: ...) to populate L1/L2.
+    // Fetch via Repository with GameFilter(titleQuery: ...) to populate Hive.
     final fetched = await repository.fetchGames(
       details: RequestDetails(
         requestType: RequestType.global,
@@ -175,14 +171,13 @@ void main() {
     expect(fetched, hasLength(1));
     expect(fetched.first.title, 'The Legend of Zelda: Breath of the Wild');
 
-    // Now L1 Memory and L2 Hive both match lowercase contains.
-    expect(await repository.memorySource.searchByTitle('breath'), hasLength(1));
+    // Now Local Hive matches lowercase contains.
     expect(await repository.hiveSource.searchByTitle('breath'), hasLength(1));
-    expect(await repository.memorySource.searchByTitle('mario'), isEmpty);
+    expect(await repository.hiveSource.searchByTitle('mario'), isEmpty);
   });
 
-  test('server-side edit makes local caches stale until refreshed', () async {
-    // Populate local caches with game-01 (default 5-minute TTL).
+  test('server-side edit makes local cache stale until refreshed', () async {
+    // Populate local cache with game-01 (default 5-minute TTL).
     final initial = await repository.fetchGameById(
       'game-01',
       details: RequestDetails(
@@ -192,7 +187,7 @@ void main() {
     );
     expect(initial?.rating, 97);
     expect(
-      repository.memoryTtlEntries['game-01']?.ttl,
+      repository.hiveTtlEntries['game-01']?.ttl,
       const Duration(minutes: 5),
     );
 
@@ -259,9 +254,8 @@ void main() {
       expect(hiveAfterReload, hasLength(1));
       expect(repository.hiveTtlEntries['game-01']?.expiresAt, isNotNull);
 
-      // Reset nukes L1, L2, and L3 and re-runs the 24 fixtures cleanly.
+      // Reset nukes local Hive and Server DB and re-runs the 24 fixtures cleanly.
       await repository.resetAllData();
-      expect(await repository.inspectMemoryCache(), isEmpty);
       expect(await repository.inspectHiveCache(), isEmpty);
       final afterReset = await repository.inspectServerDatabase();
       expect(afterReset, hasLength(24));
@@ -286,9 +280,8 @@ void main() {
       // Verify Client App tab at 1920x1080
       expect(find.text('Arcade Vault · dash_data_layer'), findsOneWidget);
       expect(find.text('Client App'), findsOneWidget);
-      expect(find.text('L1 Memory'), findsOneWidget);
-      expect(find.text('L2 Hive'), findsOneWidget);
-      expect(find.text('L3 Server'), findsOneWidget);
+      expect(find.text('Local Cache'), findsOneWidget);
+      expect(find.text('Server DB'), findsOneWidget);
       expect(find.text('Online'), findsOneWidget);
       expect(find.text('Search by Title'), findsOneWidget);
       expect(find.text('5m (default)'), findsOneWidget);
@@ -299,26 +292,19 @@ void main() {
       expect(find.text('Save via Client'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      // Switch to L1 Memory Source Viewer tab at 1920x1080
-      await tester.tap(find.text('L1 Memory'));
+      // Switch to Local Cache Source Viewer tab at 1920x1080
+      await tester.tap(find.text('Local Cache'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
-      expect(find.text('L1: LocalMemorySource'), findsOneWidget);
+      expect(find.text('Local Cache (HiveSource)'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      // Switch to L2 Hive Source Viewer tab at 1920x1080
-      await tester.tap(find.text('L2 Hive'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
-      expect(find.text('L2: HiveSource'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-
-      // Switch to L3 Simulated Server Source Viewer tab at 1920x1080
-      await tester.tap(find.text('L3 Server'));
+      // Switch to Simulated Server Source Viewer tab at 1920x1080
+      await tester.tap(find.text('Server DB'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
       expect(
-        find.text('L3: Simulated Server (Hive-backed Remote)'),
+        find.text('Simulated Server (Hive-backed Remote)'),
         findsOneWidget,
       );
       expect(

@@ -130,7 +130,7 @@ Widget operationLogPanelUseCase(BuildContext context) {
   );
 }
 
-@widgetbook.UseCase(name: 'Local Memory Source', type: SourceViewer)
+@widgetbook.UseCase(name: 'Local Hive Source', type: SourceViewer)
 Widget sourceViewerLocalUseCase(BuildContext context) {
   final now = DateTime.now();
   final cached = seedVideoGames.take(4).toList();
@@ -143,13 +143,12 @@ Widget sourceViewerLocalUseCase(BuildContext context) {
       ),
   };
   return SourceViewer(
-    title: 'L1: LocalMemorySource',
-    subtitle: 'Fast in-memory RAM cache (cleared on app restart)',
-    icon: PhosphorIconsRegular.cpu,
-    accentColor: UnaTheme.of(context).colorScheme.success,
+    title: 'Local Cache (HiveSource)',
+    subtitle: 'Durable local storage (IndexedDB on web / disk on native)',
+    icon: PhosphorIconsRegular.database,
+    accentColor: UnaTheme.of(context).colorScheme.tint,
     items: cached,
-    memoryItemsById: byId,
-    hiveItemsById: byId,
+    localItemsById: byId,
     serverItems: seedVideoGames,
     isServer: false,
     now: now,
@@ -165,19 +164,18 @@ Widget sourceViewerLocalUseCase(BuildContext context) {
 Widget sourceViewerServerUseCase(BuildContext context) {
   final now = DateTime.now();
   final cached = seedVideoGames.take(3).toList();
-  final memById = {
+  final localById = {
     cached[0].id!: cached[0].copyWith(rating: 80), // Stale locally!
     cached[1].id!: cached[1],
+    cached[2].id!: cached[2],
   };
-  final hiveById = {for (final g in cached) g.id!: g};
   return SourceViewer(
-    title: 'L3: Simulated Server (Hive-backed Remote)',
+    title: 'Simulated Server (Hive-backed Remote)',
     subtitle: 'Hive-backed LocalSource masquerading as SourceType.remote',
     icon: PhosphorIconsRegular.cloud,
     accentColor: UnaTheme.of(context).colorScheme.primary,
     items: seedVideoGames,
-    memoryItemsById: memById,
-    hiveItemsById: hiveById,
+    localItemsById: localById,
     serverItems: seedVideoGames,
     isServer: true,
     now: now,
