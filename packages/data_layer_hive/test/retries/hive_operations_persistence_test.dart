@@ -133,26 +133,27 @@ void main() {
     );
 
     test(
-      'getSavedOperations retrieves from saved box without deleting',
+      'getOperations retrieves from saved box without deleting',
       () async {
-      final operation = Operation<TestModel>.getItem(
-        operationId: 'abc',
-        itemId: 'id-1',
-        details: RequestDetails(),
-        createdAt: DateTime.now(),
-      );
-      final raw = jsonEncode(operation.toJson(TestModel.bindings.toJson));
+        final operation = Operation<TestModel>.getItem(
+          operationId: 'abc',
+          itemId: 'id-1',
+          details: RequestDetails(),
+          createdAt: DateTime.now(),
+        );
+        final raw = jsonEncode(operation.toJson(TestModel.bindings.toJson));
 
-      when(() => mockSavedBox.keys).thenReturn(['abc']);
-      when(() => mockSavedBox.get('abc')).thenReturn(raw);
+        when(() => mockSavedBox.keys).thenReturn(['abc']);
+        when(() => mockSavedBox.get('abc')).thenReturn(raw);
 
-      final saved = await persistence.getSavedOperations();
+        final saved = await persistence.getOperations(scheduled: false);
 
-      expect(saved, hasLength(1));
-      expect(saved.first.operationId, 'abc');
-      verifyNever(() => mockSavedBox.delete('abc'));
-      verifyNever(() => mockSavedBox.deleteAll(any()));
-    });
+        expect(saved, hasLength(1));
+        expect(saved.first.operationId, 'abc');
+        verifyNever(() => mockSavedBox.delete('abc'));
+        verifyNever(() => mockSavedBox.deleteAll(any()));
+      },
+    );
 
     test(
       'initialization automatically re-schedules operations from scheduled box',
@@ -366,7 +367,7 @@ void main() {
           getTime: () => now,
         );
 
-        final saved = await persistence2.getSavedOperations();
+        final saved = await persistence2.getOperations(scheduled: false);
         expect(saved, hasLength(1));
         final restored = saved.first as WriteListOperation<TestModel>;
         expect(restored.operationId, 'wl-1');
@@ -377,9 +378,9 @@ void main() {
         ]);
 
         // Still present until markComplete is called.
-        expect(await persistence2.getSavedOperations(), hasLength(1));
+        expect(await persistence2.getOperations(), hasLength(1));
         await persistence2.markComplete(restored);
-        expect(await persistence2.getSavedOperations(), isEmpty);
+        expect(await persistence2.getOperations(), isEmpty);
 
         await persistence2.close();
       },

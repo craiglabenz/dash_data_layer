@@ -47,10 +47,16 @@ void main() {
       when(() => readsPersistence.close()).thenAnswer((_) async {});
       when(() => writesPersistence.close()).thenAnswer((_) async {});
       when(
-        () => readsPersistence.getSavedOperations(),
+        () => readsPersistence.getOperations(
+          saved: any(named: 'saved'),
+          scheduled: any(named: 'scheduled'),
+        ),
       ).thenAnswer((_) async => []);
       when(
-        () => writesPersistence.getSavedOperations(),
+        () => writesPersistence.getOperations(
+          saved: any(named: 'saved'),
+          scheduled: any(named: 'scheduled'),
+        ),
       ).thenAnswer((_) async => []);
 
       setupRetryPolicy();
@@ -251,17 +257,21 @@ void main() {
         );
 
         when(
-          () => readsPersistence.getSavedOperations(),
+          () => readsPersistence.getOperations(scheduled: false),
         ).thenAnswer((_) async => [op1]);
         when(
-          () => writesPersistence.getSavedOperations(),
+          () => writesPersistence.getOperations(scheduled: false),
         ).thenAnswer((_) async => [op2]);
 
         final result = await retryPolicy.onReconnected();
 
         expect(result, containsAll([op1, op2]));
-        verify(() => readsPersistence.getSavedOperations()).called(1);
-        verify(() => writesPersistence.getSavedOperations()).called(1);
+        verify(
+          () => readsPersistence.getOperations(scheduled: false),
+        ).called(1);
+        verify(
+          () => writesPersistence.getOperations(scheduled: false),
+        ).called(1);
       });
     });
 
@@ -357,7 +367,15 @@ void main() {
       verify(() => writesPersistence.markComplete(writeOp)).called(1);
     });
 
-    test('ready awaits both reads and writes persistence', () async {
+    test(
+      'ready awaits both persistences and hydrates pendingOperations',
+      () async {
+      final persistedOp = WriteOperation<TestModel>(
+        operationId: 'persisted-1',
+        item: const TestModel(id: 'p-1'),
+        details: RequestDetails(),
+        createdAt: DateTime.now(),
+      );
       final readCompleter = Completer<void>();
       final writeCompleter = Completer<void>();
       when(
@@ -366,6 +384,9 @@ void main() {
       when(
         () => writesPersistence.ready,
       ).thenAnswer((_) => writeCompleter.future);
+      when(
+        () => writesPersistence.getOperations(),
+      ).thenAnswer((_) async => [persistedOp]);
 
       var completed = false;
       final readyFuture = retryPolicy.ready.then((_) => completed = true);
@@ -379,6 +400,7 @@ void main() {
       writeCompleter.complete();
       await readyFuture;
       expect(completed, isTrue);
+      expect(retryPolicy.pendingOperations, [persistedOp]);
     });
 
     test(

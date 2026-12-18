@@ -27,11 +27,16 @@ abstract class OperationPersistence<T> {
   /// emitted [Operation] back to the [SourceList].
   Stream<Operation<T>> onRetryOperation();
 
-  /// Retrieves all [Operation] passed to [save] still in persistence.
-  /// These should be fully removed from persistence because connectivity has
-  /// now been restored; and if they fail again for some reason, they should
-  /// be passed back to [save].
-  Future<List<Operation<T>>> getSavedOperations();
+  /// Retrieves persisted operations without removing them.
+  ///
+  /// Set [saved] to include connectivity-failed operations stored via [save],
+  /// and [scheduled] to include backoff-scheduled operations stored via
+  /// [schedule]. Operations remain persisted until [markComplete] or [clear]
+  /// is called.
+  Future<List<Operation<T>>> getOperations({
+    bool saved = true,
+    bool scheduled = true,
+  });
 
   /// Releases all resources.
   Future<void> close();
@@ -64,7 +69,7 @@ class InMemoryOperationPersistence<T> implements OperationPersistence<T> {
       InMemoryOperationPersistence(TestFriendlyScheduler());
 
   final _retryTimers = <ITimer>[];
-  final _savedOperations = <Operation<T>>[];
+  final _savedOperations = <String, Operation<T>>{};
   final _scheduledOperations = <String, Operation<T>>{};
   final _streamController = StreamController<Operation<T>>.broadcast();
 
@@ -72,7 +77,9 @@ class InMemoryOperationPersistence<T> implements OperationPersistence<T> {
 
   @override
   Future<void> save(Operation<T> operation) async {
-    _savedOperations.add(operation.retry());
+    final op = operation.retry<Operation<T>>();
+    _savedOperations[op.operationId] = op;
+    _scheduledOperations.remove(op.operationId);
   }
 
   @override
@@ -86,12 +93,14 @@ class InMemoryOperationPersistence<T> implements OperationPersistence<T> {
     }
 
     _scheduledOperations[operation.operationId] = operation;
+    _savedOperations.remove(operation.operationId);
     _retryTimers.add(
       _scheduler.schedule(
         wait,
         () {
-          _streamController.add(operation.retry());
-          _scheduledOperations.remove(operation.operationId);
+          if (!_streamController.isClosed) {
+            _streamController.add(operation.retry());
+          }
         },
       ),
     );
@@ -101,15 +110,22 @@ class InMemoryOperationPersistence<T> implements OperationPersistence<T> {
   Stream<Operation<T>> onRetryOperation() => _streamController.stream;
 
   @override
-  Future<List<Operation<T>>> getSavedOperations() {
-    if (_savedOperations.isEmpty) return Future.value([]);
-    final savedOperationsCopy = _savedOperations
-        .map<Operation<T>>(
-          (operation) => operation.copyWith(),
-        )
-        .toList();
-    _savedOperations.clear();
-    return Future.value(savedOperationsCopy);
+  Future<List<Operation<T>>> getOperations({
+    bool saved = true,
+    bool scheduled = true,
+  }) {
+    final results = <Operation<T>>[];
+    if (saved) {
+      results.addAll(
+        _savedOperations.values.map<Operation<T>>((op) => op.copyWith()),
+      );
+    }
+    if (scheduled) {
+      results.addAll(
+        _scheduledOperations.values.map<Operation<T>>((op) => op.copyWith()),
+      );
+    }
+    return Future.value(results);
   }
 
   @override
@@ -117,9 +133,7 @@ class InMemoryOperationPersistence<T> implements OperationPersistence<T> {
 
   @override
   Future<void> markComplete(Operation<T> operation) async {
-    _savedOperations.removeWhere(
-      (op) => op.operationId == operation.operationId,
-    );
+    _savedOperations.remove(operation.operationId);
     _scheduledOperations.remove(operation.operationId);
   }
 

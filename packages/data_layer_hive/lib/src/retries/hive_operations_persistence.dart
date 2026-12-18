@@ -59,7 +59,7 @@ class HiveOperationsPersistence<T>
   ///
   /// In practice, this means operations which failed due to connectivity
   /// reasons, further implying that when connectivity is restored, they will
-  /// be requested via [getSavedOperations].
+  /// be requested via [getOperations].
   late final Box<String> _savedBox;
 
   /// Persistence for failed operations which should be periodically rescheduled
@@ -161,20 +161,41 @@ class HiveOperationsPersistence<T>
   Stream<Operation<T>> onRetryOperation() => _streamController.stream;
 
   @override
-  Future<List<Operation<T>>> getSavedOperations() async {
+  Future<List<Operation<T>>> getOperations({
+    bool saved = true,
+    bool scheduled = true,
+  }) async {
     await ready;
     final operations = <Operation<T>>[];
 
-    for (final key in _savedBox.keys.cast<String>()) {
-      final raw = _savedBox.get(key);
-      if (raw != null) {
-        final json = jsonDecode(raw) as Json;
-        operations.add(
-          Operation<T>.fromJson(
-            json,
-            (obj) => bindings.fromJson(obj! as Json),
-          ),
-        );
+    if (saved) {
+      for (final key in _savedBox.keys.cast<String>()) {
+        final raw = _savedBox.get(key);
+        if (raw != null) {
+          final json = jsonDecode(raw) as Json;
+          operations.add(
+            Operation<T>.fromJson(
+              json,
+              (obj) => bindings.fromJson(obj! as Json),
+            ),
+          );
+        }
+      }
+    }
+
+    if (scheduled) {
+      for (final key in _scheduledBox.keys.cast<String>()) {
+        final raw = _scheduledBox.get(key);
+        if (raw != null) {
+          final payload = jsonDecode(raw) as Json;
+          final opJson = payload['operation']! as Json;
+          operations.add(
+            Operation<T>.fromJson(
+              opJson,
+              (obj) => bindings.fromJson(obj! as Json),
+            ),
+          );
+        }
       }
     }
 

@@ -26,12 +26,14 @@ void main() {
 
       await persistence.save(operation);
 
-      final saved = await persistence.getSavedOperations();
+      final saved = await persistence.getOperations(scheduled: false);
       expect(saved, hasLength(1));
       expect(saved.first.operationId, '1');
     });
 
-    test('getSavedOperations clears operations after retrieval', () async {
+    test(
+      'getOperations does not clear operations until markComplete',
+      () async {
       final operation = Operation<TestModel>.getItem(
         operationId: '1',
         itemId: 'id-1',
@@ -41,14 +43,17 @@ void main() {
 
       await persistence.save(operation);
 
-      final savedFirst = await persistence.getSavedOperations();
+      final savedFirst = await persistence.getOperations(scheduled: false);
       expect(savedFirst, hasLength(1));
 
-      final savedSecond = await persistence.getSavedOperations();
-      expect(savedSecond, isEmpty);
+      final savedSecond = await persistence.getOperations(scheduled: false);
+      expect(savedSecond, hasLength(1));
+
+      await persistence.markComplete(operation);
+      expect(await persistence.getOperations(scheduled: false), isEmpty);
     });
 
-    test('getSavedOperations returns deep copies of operations', () async {
+    test('getOperations returns deep copies of operations', () async {
       final operation = Operation<TestModel>.getItem(
         operationId: '1',
         itemId: 'id-1',
@@ -59,7 +64,7 @@ void main() {
 
       await persistence.save(operation);
 
-      final saved = await persistence.getSavedOperations();
+      final saved = await persistence.getOperations(scheduled: false);
       expect(saved, hasLength(1));
       expect(saved.first, equals(operation.retry()));
       // identical() check to ensure it's a copy
@@ -137,7 +142,7 @@ void main() {
       timeout: const Timeout(Duration(seconds: 1)),
     );
 
-    test('getSavedOperations does not return scheduled operations', () async {
+    test('getOperations filters saved vs scheduled operations', () async {
       final operation = Operation<TestModel>.getItem(
         operationId: '1',
         itemId: 'id-1',
@@ -147,8 +152,9 @@ void main() {
 
       await persistence.schedule(operation);
 
-      final saved = await persistence.getSavedOperations();
-      expect(saved, isEmpty);
+      expect(await persistence.getOperations(scheduled: false), isEmpty);
+      expect(await persistence.getOperations(saved: false), hasLength(1));
+      expect(await persistence.getOperations(), hasLength(1));
     });
 
     test('onRetryOperation stream closes when persistence is closed', () async {

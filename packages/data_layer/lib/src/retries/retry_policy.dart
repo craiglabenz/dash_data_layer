@@ -180,8 +180,8 @@ class DefaultRetryPolicy<T> extends RetryPolicy<T> {
   @override
   Future<List<Operation<T>>> onReconnected() async {
     final ops = [
-      ...await readsPersistence.getSavedOperations(),
-      ...await writesPersistence.getSavedOperations(),
+      ...await readsPersistence.getOperations(scheduled: false),
+      ...await writesPersistence.getOperations(scheduled: false),
     ];
     for (final op in ops) {
       _pendingById[op.operationId] = op;
@@ -235,11 +235,24 @@ class DefaultRetryPolicy<T> extends RetryPolicy<T> {
     };
   }
 
+  Future<void>? _readyFuture;
+
   @override
-  Future<void> get ready => Future.wait([
-    readsPersistence.ready,
-    writesPersistence.ready,
-  ]);
+  Future<void> get ready => _readyFuture ??= _hydratePending();
+
+  Future<void> _hydratePending() async {
+    await Future.wait([
+      readsPersistence.ready,
+      writesPersistence.ready,
+    ]);
+    final persisted = [
+      ...await readsPersistence.getOperations(),
+      ...await writesPersistence.getOperations(),
+    ];
+    for (final op in persisted) {
+      _pendingById.putIfAbsent(op.operationId, () => op);
+    }
+  }
 
   @override
   Future<void> markComplete(Operation<T> operation) async {
