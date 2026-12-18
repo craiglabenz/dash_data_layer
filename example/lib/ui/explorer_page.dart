@@ -8,7 +8,8 @@ import 'package:example/ui/widgets/game_form.dart';
 import 'package:example/ui/widgets/log_panel.dart';
 import 'package:example/ui/widgets/source_viewer.dart';
 import 'package:example/ui/widgets/ttl_indicator.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 enum _TtlUnit {
   seconds('sec'),
@@ -81,6 +82,20 @@ class _ExplorerPageState extends State<ExplorerPage> {
         _ttlValueController.text = value.toString();
       }
     });
+  }
+
+  void _showToast(
+    String title, {
+    String? description,
+    UnaToastVariant variant = UnaToastVariant.neutral,
+  }) {
+    UnaToaster.maybeOf(context)?.show(
+      UnaToast(
+        variant: variant,
+        title: Text(title),
+        description: description == null ? null : Text(description),
+      ),
+    );
   }
 
   @override
@@ -229,15 +244,16 @@ class _ExplorerPageState extends State<ExplorerPage> {
             .toList();
       });
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          fetched != null
-              ? 'getById("${game.id}") → ${fetched.title} (Score ${fetched.rating})'
-              : 'getById("${game.id}") → null (not cached or offline)',
-        ),
-        duration: const Duration(seconds: 2),
-      ),
+    _showToast(
+      fetched != null
+          ? 'getById("${game.id}") → ${fetched.title}'
+          : 'getById("${game.id}") → null',
+      description: fetched != null
+          ? 'Score ${fetched.rating} · ${fetched.studio}'
+          : 'Not cached locally or offline',
+      variant: fetched != null
+          ? UnaToastVariant.success
+          : UnaToastVariant.warning,
     );
     await _refreshSourceSnapshots();
   }
@@ -256,14 +272,11 @@ class _ExplorerPageState extends State<ExplorerPage> {
             .toList();
       });
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Write for "${game.title}" failed — queued for retry! '
-            'Check the Operation Log.',
-          ),
-          duration: const Duration(seconds: 3),
-        ),
+      _showToast(
+        'Write queued for retry',
+        description:
+            '"${game.title}" failed and is stored in HiveOperationsPersistence.',
+        variant: UnaToastVariant.warning,
       );
     }
     await _refreshSourceSnapshots();
@@ -278,14 +291,11 @@ class _ExplorerPageState extends State<ExplorerPage> {
         _clientGames = _clientGames.where((g) => g.id != game.id).toList();
       });
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Delete for "${game.title}" failed — queued for retry! '
-            'Toggle back online to replay.',
-          ),
-          duration: const Duration(seconds: 3),
-        ),
+      _showToast(
+        'Delete queued for retry',
+        description:
+            '"${game.title}" delete failed — toggle back online to replay.',
+        variant: UnaToastVariant.warning,
       );
     }
     await _refreshSourceSnapshots();
@@ -304,20 +314,23 @@ class _ExplorerPageState extends State<ExplorerPage> {
             'Saved "${saved.title}" (${saved.id}) via Repository.setItem '
             'across L3 Server, L2 Hive, and L1 Memory!';
       });
+      _showToast(
+        'Saved "${saved.title}"',
+        description: 'Persisted across L3 Server, L2 Hive, and L1 Memory.',
+        variant: UnaToastVariant.success,
+      );
     } else {
       setState(() {
         _statusBanner =
             'Write for "${game.title}" failed — queued in '
             'HiveOperationsPersistence for retry!';
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Write for "${game.title}" failed — queued for retry! '
-            'Check the Operation Log.',
-          ),
-          duration: const Duration(seconds: 3),
-        ),
+      _showToast(
+        'Write queued for retry',
+        description:
+            '"${game.title}" failed — toggle Online or turn off 500 Errors to '
+            'watch it replay.',
+        variant: UnaToastVariant.warning,
       );
     }
     await _refreshSourceSnapshots();
@@ -325,7 +338,8 @@ class _ExplorerPageState extends State<ExplorerPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final theme = UnaTheme.of(context);
+    final scheme = theme.colorScheme;
     final isWide = MediaQuery.sizeOf(context).width >= 960;
     final isOnline = widget.repository.connectivityService.isOnline;
     final sim500 = widget.repository.serverSource.simulateServerError;
@@ -340,44 +354,8 @@ class _ExplorerPageState extends State<ExplorerPage> {
         if (g.id != null) g.id!: g,
     };
 
-    final destinations = <NavigationDestination>[
-      const NavigationDestination(
-        icon: Icon(Icons.sports_esports_outlined),
-        selectedIcon: Icon(Icons.sports_esports),
-        label: 'Client App',
-      ),
-      NavigationDestination(
-        icon: Badge.count(
-          count: _memoryItems.length,
-          child: const Icon(Icons.memory_outlined),
-        ),
-        label: 'L1 Memory',
-      ),
-      NavigationDestination(
-        icon: Badge.count(
-          count: _hiveItems.length,
-          child: const Icon(Icons.storage_outlined),
-        ),
-        label: 'L2 Hive',
-      ),
-      NavigationDestination(
-        icon: Badge.count(
-          count: _serverItems.length,
-          child: const Icon(Icons.cloud_outlined),
-        ),
-        label: 'L3 Server',
-      ),
-      if (!isWide)
-        NavigationDestination(
-          icon: Badge.count(
-            count: widget.logStore.entries.length,
-            child: const Icon(Icons.terminal),
-          ),
-          label: 'Logs',
-        ),
-    ];
-
-    final effectiveTab = _selectedTab.clamp(0, destinations.length - 1);
+    final tabCount = isWide ? 4 : 5;
+    final effectiveTab = _selectedTab.clamp(0, tabCount - 1);
 
     Widget activeBody;
     switch (effectiveTab) {
@@ -391,8 +369,8 @@ class _ExplorerPageState extends State<ExplorerPage> {
         activeBody = SourceViewer(
           title: 'L1: LocalMemorySource',
           subtitle: 'Fast in-memory RAM cache (cleared on app restart)',
-          icon: Icons.memory,
-          accentColor: Colors.teal,
+          icon: PhosphorIconsRegular.cpu,
+          accentColor: scheme.success,
           items: _memoryItems,
           memoryItemsById: memoryItemsById,
           hiveItemsById: hiveItemsById,
@@ -407,8 +385,8 @@ class _ExplorerPageState extends State<ExplorerPage> {
         activeBody = SourceViewer(
           title: 'L2: HiveSource',
           subtitle: 'Durable local storage (IndexedDB on web / disk on native)',
-          icon: Icons.storage,
-          accentColor: Colors.indigo,
+          icon: PhosphorIconsRegular.database,
+          accentColor: scheme.tint,
           items: _hiveItems,
           memoryItemsById: memoryItemsById,
           hiveItemsById: hiveItemsById,
@@ -425,8 +403,8 @@ class _ExplorerPageState extends State<ExplorerPage> {
           subtitle:
               'A Hive-backed LocalSource masquerading as SourceType.remote, '
               'persisting across reloads with 24 seeded fixtures',
-          icon: Icons.cloud,
-          accentColor: Colors.deepPurple,
+          icon: PhosphorIconsRegular.cloud,
+          accentColor: scheme.primary,
           items: _serverItems,
           memoryItemsById: memoryItemsById,
           hiveItemsById: hiveItemsById,
@@ -447,113 +425,100 @@ class _ExplorerPageState extends State<ExplorerPage> {
         activeBody = OperationLogPanel(logStore: widget.logStore);
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Row(
+    return UnaScaffold(
+      appBar: UnaAppBar(
+        title: UnaRow(
+          gap: GapSize.sm,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Text('🕹️'),
-            SizedBox(width: 8),
-            Text(
-              'Arcade Vault · dash_data_layer',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+            const Text('🕹️'),
+            Flexible(
+              child: Text(
+                'Arcade Vault · dash_data_layer',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.large.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ],
         ),
         actions: [
           if (pendingCount > 0)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: Chip(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(3),
-                ),
-                avatar: const Icon(
-                  Icons.schedule_send,
-                  size: 16,
-                  color: Colors.purple,
-                ),
-                label: Text(
-                  '$pendingCount Queued Retr${pendingCount == 1 ? 'y' : 'ies'}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                  ),
-                ),
-                backgroundColor: Colors.purple.withValues(alpha: 0.12),
-                side: BorderSide(color: Colors.purple.withValues(alpha: 0.3)),
+            UnaBadge.outline(
+              backgroundColor: scheme.chart2.withValues(alpha: 0.14),
+              foregroundColor: scheme.chart2,
+              child: Text(
+                '$pendingCount Queued Retr${pendingCount == 1 ? 'y' : 'ies'}',
               ),
             ),
-          // Fake 500 Server Error toggle
-          Tooltip(
-            message:
-                'Simulate 500 Internal Server Error to test exponential backoff retries',
-            child: FilterChip(
-              avatar: Icon(
-                Icons.warning_amber_rounded,
-                size: 16,
-                color: sim500 ? Colors.red : null,
+          UnaTooltip(
+            builder: (_) => const Text(
+              'Simulate 500 Internal Server Error to test exponential backoff '
+              'retries',
+            ),
+            child: UnaChip(
+              leading: PhosphorIcon(
+                PhosphorIconsRegular.warning,
+                color: sim500 ? scheme.destructive : null,
               ),
               label: Text(sim500 ? '500 Errors: ON' : '500 Errors: OFF'),
               selected: sim500,
-              selectedColor: Colors.red.withValues(alpha: 0.16),
               onSelected: widget.repository.setSimulateServerError,
             ),
           ),
-          const SizedBox(width: 8),
-          // Fake Connectivity Online/Offline toggle
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
-              color: (isOnline ? Colors.green : Colors.red).withValues(
-                alpha: 0.12,
-              ),
-              borderRadius: BorderRadius.circular(4),
+              color: (isOnline ? scheme.success : scheme.destructive)
+                  .withValues(alpha: 0.12),
+              borderRadius: theme.radii.sm,
               border: Border.all(
-                color: (isOnline ? Colors.green : Colors.red).withValues(
-                  alpha: 0.4,
-                ),
+                color: (isOnline ? scheme.success : scheme.destructive)
+                    .withValues(alpha: 0.4),
               ),
             ),
-            child: Row(
+            child: UnaRow(
+              gap: GapSize.sm,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  isOnline ? Icons.wifi : Icons.wifi_off,
+                PhosphorIcon(
+                  isOnline
+                      ? PhosphorIconsRegular.wifiHigh
+                      : PhosphorIconsRegular.wifiSlash,
                   size: 16,
-                  color: isOnline ? Colors.green.shade700 : Colors.red.shade700,
+                  color: isOnline ? scheme.success : scheme.destructive,
                 ),
-                const SizedBox(width: 6),
-                Text(
-                  isOnline ? 'Online' : 'Offline',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    color: isOnline
-                        ? Colors.green.shade800
-                        : Colors.red.shade800,
-                  ),
-                ),
-                Switch(
+                UnaSwitch(
                   value: isOnline,
-                  activeThumbColor: Colors.green,
-                  inactiveThumbColor: Colors.red,
+                  controlAffinity: ControlAffinity.trailing,
+                  label: Text(
+                    isOnline ? 'Online' : 'Offline',
+                    style: theme.textTheme.small.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: isOnline ? scheme.success : scheme.destructive,
+                    ),
+                  ),
                   onChanged: widget.repository.connectivityService.setOnline,
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          IconButton(
+          UnaIconButton(
             tooltip: 'Clear all local caches (L1 Memory + L2 Hive)',
-            icon: const Icon(Icons.cleaning_services_outlined),
+            semanticLabel: 'Clear all local caches',
+            icon: const PhosphorIcon(PhosphorIconsRegular.broom),
             onPressed: widget.repository.clearAllLocalCaches,
           ),
-          const SizedBox(width: 4),
-          Tooltip(
-            message:
-                'Nuke L1 Memory, L2 Hive, L3 Server DB, and queued retries, '
-                'then re-seed all fixtures',
-            child: OutlinedButton.icon(
+          UnaTooltip(
+            builder: (_) => const Text(
+              'Nuke L1 Memory, L2 Hive, L3 Server DB, and queued retries, '
+              'then re-seed all fixtures',
+            ),
+            child: UnaButton.outline(
+              size: UnaButtonSize.sm,
+              leading: const PhosphorIcon(PhosphorIconsRegular.arrowsClockwise),
               onPressed: () async {
                 await widget.repository.resetAllData();
                 if (!mounted) return;
@@ -565,48 +530,137 @@ class _ExplorerPageState extends State<ExplorerPage> {
                 });
                 await _refreshSourceSnapshots();
               },
-              icon: const Icon(Icons.restart_alt, size: 16),
-              label: const Text('Reset'),
+              child: const Text('Reset'),
             ),
           ),
-          const SizedBox(width: 8),
         ],
       ),
-      body: Row(
-        children: [
+      body: SafeArea(
+        child: Row(
+          children: [
           Expanded(
             flex: 3,
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                NavigationBar(
-                  selectedIndex: effectiveTab,
-                  onDestinationSelected: (idx) {
-                    setState(() => _selectedTab = idx);
-                    _refreshSourceSnapshots();
-                  },
-                  destinations: destinations,
-                  height: 64,
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: UnaTabBar<int>(
+                    value: effectiveTab,
+                    expandTabs: false,
+                    onChanged: (idx) {
+                      setState(() => _selectedTab = idx);
+                      _refreshSourceSnapshots();
+                    },
+                    tabs: [
+                      UnaTab(
+                        value: 0,
+                        child: UnaRow(
+                          gap: GapSize.xs,
+                          mainAxisSize: MainAxisSize.min,
+                          children: const [
+                            PhosphorIcon(
+                              PhosphorIconsRegular.gameController,
+                              size: 16,
+                            ),
+                            Text('Client App'),
+                          ],
+                        ),
+                      ),
+                      UnaTab(
+                        value: 1,
+                        child: UnaRow(
+                          gap: GapSize.xs,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const PhosphorIcon(
+                              PhosphorIconsRegular.cpu,
+                              size: 16,
+                            ),
+                            const Text('L1 Memory'),
+                            UnaBadge.secondary(
+                              child: Text('${_memoryItems.length}'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      UnaTab(
+                        value: 2,
+                        child: UnaRow(
+                          gap: GapSize.xs,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const PhosphorIcon(
+                              PhosphorIconsRegular.database,
+                              size: 16,
+                            ),
+                            const Text('L2 Hive'),
+                            UnaBadge.secondary(
+                              child: Text('${_hiveItems.length}'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      UnaTab(
+                        value: 3,
+                        child: UnaRow(
+                          gap: GapSize.xs,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const PhosphorIcon(
+                              PhosphorIconsRegular.cloud,
+                              size: 16,
+                            ),
+                            const Text('L3 Server'),
+                            UnaBadge.secondary(
+                              child: Text('${_serverItems.length}'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (!isWide)
+                        UnaTab(
+                          value: 4,
+                          child: UnaRow(
+                            gap: GapSize.xs,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const PhosphorIcon(
+                                PhosphorIconsRegular.terminal,
+                                size: 16,
+                              ),
+                              const Text('Logs'),
+                              UnaBadge.secondary(
+                                child: Text('${widget.logStore.entries.length}'),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-                const Divider(height: 1),
+                const UnaDivider(margin: EdgeInsets.zero),
                 Expanded(child: activeBody),
               ],
             ),
           ),
           if (isWide)
             SizedBox(
-              width: 390,
+              width: 400,
               child: OperationLogPanel(logStore: widget.logStore),
             ),
         ],
+        ),
       ),
     );
   }
 
   Widget _buildClientExplorer(
-    ThemeData theme,
+    UnaThemeData theme,
     Map<String, VideoGame> memoryItemsById,
     Map<String, VideoGame> hiveItemsById,
   ) {
+    final scheme = theme.colorScheme;
     final supportsPagination = _requestType != RequestType.allLocal;
     final memTtls = widget.repository.memoryTtlEntries;
     final hiveTtls = widget.repository.hiveTtlEntries;
@@ -615,212 +669,157 @@ class _ExplorerPageState extends State<ExplorerPage> {
       padding: const EdgeInsets.all(16),
       children: [
         // Request controls card
-        Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(4),
-            side: BorderSide(color: theme.colorScheme.outlineVariant),
-          ),
+        UnaCard(
+          title: const Text('Search & RequestDetails Controls'),
           child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
+            padding: const EdgeInsets.only(top: 10),
+            child: UnaColumn(
+              gap: GapSize.md,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Search & RequestDetails Controls',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 10),
                 Wrap(
                   spacing: 10,
                   runSpacing: 10,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.end,
                   children: [
-                    // Title Search
                     SizedBox(
-                      width: 220,
-                      child: TextField(
-                        controller: _titleSearchController,
-                        decoration: InputDecoration(
-                          labelText: 'Search by Title',
-                          hintText: 'e.g. zelda, mario...',
-                          prefixIcon: const Icon(Icons.search, size: 18),
-                          suffixIcon: _titleSearchController.text.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(Icons.clear, size: 16),
-                                  onPressed: () {
-                                    setState(() {
-                                      _titleSearchController.clear();
-                                      _page = 1;
-                                    });
-                                  },
-                                )
-                              : null,
-                          border: const OutlineInputBorder(),
-                          isDense: true,
+                      width: 230,
+                      child: InputDecorator(
+                        label: const Text('Search by Title'),
+                        child: UnaTextField(
+                          controller: _titleSearchController,
+                          placeholder: const Text('e.g. zelda, mario...'),
+                          clearable: true,
+                          leading: PhosphorIcon(
+                            PhosphorIconsRegular.magnifyingGlass,
+                            size: 16,
+                            color: scheme.mutedForeground,
+                          ),
+                          onChanged: (_) => setState(() => _page = 1),
+                          onSubmitted: (_) => _loadClientGames(),
                         ),
-                        onChanged: (_) => setState(() => _page = 1),
-                        onSubmitted: (_) => _loadClientGames(),
                       ),
                     ),
-                    // RequestType
                     SizedBox(
-                      width: 155,
-                      child: DropdownButtonFormField<RequestType>(
-                        isExpanded: true,
-                        initialValue: _requestType,
-                        decoration: const InputDecoration(
-                          labelText: 'RequestType',
-                          border: OutlineInputBorder(),
-                          isDense: true,
+                      width: 165,
+                      child: InputDecorator(
+                        label: const Text('RequestType'),
+                        child: UnaSelect<RequestType>(
+                          value: _requestType,
+                          onChanged: (v) {
+                            if (v != null) setState(() => _requestType = v);
+                          },
+                          options: [
+                            for (final rt in RequestType.values)
+                              UnaSelectOption(value: rt, label: rt.name),
+                          ],
                         ),
-                        items: RequestType.values
-                            .map(
-                              (rt) => DropdownMenuItem(
-                                value: rt,
-                                child: Text(rt.name),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 175,
+                      child: InputDecorator(
+                        label: const Text('Filter: Genre'),
+                        child: UnaSelect<String>(
+                          value: _genreFilter?.name ?? '_any',
+                          onChanged: (v) => setState(() {
+                            _genreFilter = (v == null || v == '_any')
+                                ? null
+                                : GameGenre.values.byName(v);
+                            _page = 1;
+                          }),
+                          options: [
+                            const UnaSelectOption(
+                              value: '_any',
+                              label: 'Any Genre',
+                            ),
+                            for (final g in GameGenre.values)
+                              UnaSelectOption(
+                                value: g.name,
+                                label: '${g.emoji} ${g.label}',
                               ),
-                            )
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) setState(() => _requestType = v);
-                        },
+                          ],
+                        ),
                       ),
                     ),
-                    // Genre Filter
                     SizedBox(
-                      width: 165,
-                      child: DropdownButtonFormField<GameGenre?>(
-                        isExpanded: true,
-                        initialValue: _genreFilter,
-                        decoration: const InputDecoration(
-                          labelText: 'Filter: Genre',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                        items: [
-                          const DropdownMenuItem<GameGenre?>(
-                            value: null,
-                            child: Text('Any Genre'),
-                          ),
-                          ...GameGenre.values.map(
-                            (g) => DropdownMenuItem<GameGenre?>(
-                              value: g,
-                              child: Text('${g.emoji} ${g.label}'),
+                      width: 175,
+                      child: InputDecorator(
+                        label: const Text('Filter: Platform'),
+                        child: UnaSelect<String>(
+                          value: _platformFilter?.name ?? '_any',
+                          onChanged: (v) => setState(() {
+                            _platformFilter = (v == null || v == '_any')
+                                ? null
+                                : GamePlatform.values.byName(v);
+                            _page = 1;
+                          }),
+                          options: [
+                            const UnaSelectOption(
+                              value: '_any',
+                              label: 'Any Platform',
                             ),
-                          ),
-                        ],
-                        onChanged: (v) => setState(() {
-                          _genreFilter = v;
-                          _page = 1;
-                        }),
-                      ),
-                    ),
-                    // Platform Filter
-                    SizedBox(
-                      width: 165,
-                      child: DropdownButtonFormField<GamePlatform?>(
-                        isExpanded: true,
-                        initialValue: _platformFilter,
-                        decoration: const InputDecoration(
-                          labelText: 'Filter: Platform',
-                          border: OutlineInputBorder(),
-                          isDense: true,
+                            for (final p in GamePlatform.values)
+                              UnaSelectOption(value: p.name, label: p.label),
+                          ],
                         ),
-                        items: [
-                          const DropdownMenuItem<GamePlatform?>(
-                            value: null,
-                            child: Text('Any Platform'),
-                          ),
-                          ...GamePlatform.values.map(
-                            (p) => DropdownMenuItem<GamePlatform?>(
-                              value: p,
-                              child: Text(p.label),
-                            ),
-                          ),
-                        ],
-                        onChanged: (v) => setState(() {
-                          _platformFilter = v;
-                          _page = 1;
-                        }),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
                 // Editable Remote Cache TTL row (default 5 minutes)
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.end,
                   children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          width: 82,
-                          child: TextField(
-                            controller: _ttlValueController,
-                            enabled: _ttlUnit != _TtlUnit.none,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'TTL',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                            onChanged: (_) => setState(() {}),
-                          ),
+                    SizedBox(
+                      width: 86,
+                      child: InputDecorator(
+                        label: const Text('TTL'),
+                        child: UnaTextField(
+                          controller: _ttlValueController,
+                          enabled: _ttlUnit != _TtlUnit.none,
+                          keyboardType: TextInputType.number,
+                          onChanged: (_) => setState(() {}),
                         ),
-                        const SizedBox(width: 6),
-                        SizedBox(
-                          width: 105,
-                          child: DropdownButtonFormField<_TtlUnit>(
-                            isExpanded: true,
-                            initialValue: _ttlUnit,
-                            decoration: const InputDecoration(
-                              labelText: 'Unit',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                            items: _TtlUnit.values
-                                .map(
-                                  (u) => DropdownMenuItem(
-                                    value: u,
-                                    child: Text(u.label),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (v) {
-                              if (v != null) setState(() => _ttlUnit = v);
-                            },
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                    ActionChip(
+                    SizedBox(
+                      width: 115,
+                      child: InputDecorator(
+                        label: const Text('Unit'),
+                        child: UnaSelect<_TtlUnit>(
+                          value: _ttlUnit,
+                          onChanged: (v) {
+                            if (v != null) setState(() => _ttlUnit = v);
+                          },
+                          options: [
+                            for (final u in _TtlUnit.values)
+                              UnaSelectOption(value: u, label: u.label),
+                          ],
+                        ),
+                      ),
+                    ),
+                    UnaChip(
                       label: const Text('5s'),
-                      visualDensity: VisualDensity.compact,
                       onPressed: () => _applyTtlPreset(5, _TtlUnit.seconds),
                     ),
-                    ActionChip(
+                    UnaChip(
                       label: const Text('30s'),
-                      visualDensity: VisualDensity.compact,
                       onPressed: () => _applyTtlPreset(30, _TtlUnit.seconds),
                     ),
-                    ActionChip(
+                    UnaChip(
                       label: const Text('5m (default)'),
-                      visualDensity: VisualDensity.compact,
                       onPressed: () => _applyTtlPreset(5, _TtlUnit.minutes),
                     ),
-                    FilterChip(
+                    UnaChip(
                       label: const Text('allowExpired'),
                       selected: _allowExpired,
                       onSelected: (v) => setState(() => _allowExpired = v),
                     ),
                     if (supportsPagination) ...[
-                      FilterChip(
+                      UnaChip(
                         label: const Text('Paginate (6/page)'),
                         selected: _usePagination,
                         onSelected: (v) => setState(() {
@@ -829,12 +828,16 @@ class _ExplorerPageState extends State<ExplorerPage> {
                         }),
                       ),
                       if (_usePagination)
-                        Row(
+                        UnaRow(
+                          gap: GapSize.xs,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            IconButton.outlined(
-                              visualDensity: VisualDensity.compact,
-                              icon: const Icon(Icons.chevron_left, size: 18),
+                            UnaIconButton.outline(
+                              size: UnaButtonSize.sm,
+                              semanticLabel: 'Previous page',
+                              icon: const PhosphorIcon(
+                                PhosphorIconsRegular.caretLeft,
+                              ),
                               onPressed: _page > 1
                                   ? () {
                                       setState(() => _page--);
@@ -844,16 +847,21 @@ class _ExplorerPageState extends State<ExplorerPage> {
                             ),
                             Padding(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
+                                horizontal: 6,
                               ),
                               child: Text(
                                 'Page $_page',
-                                style: theme.textTheme.labelLarge,
+                                style: theme.textTheme.small.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
-                            IconButton.outlined(
-                              visualDensity: VisualDensity.compact,
-                              icon: const Icon(Icons.chevron_right, size: 18),
+                            UnaIconButton.outline(
+                              size: UnaButtonSize.sm,
+                              semanticLabel: 'Next page',
+                              icon: const PhosphorIcon(
+                                PhosphorIconsRegular.caretRight,
+                              ),
                               onPressed: () {
                                 setState(() => _page++);
                                 _loadClientGames();
@@ -864,26 +872,23 @@ class _ExplorerPageState extends State<ExplorerPage> {
                     ],
                   ],
                 ),
-                const SizedBox(height: 12),
                 Wrap(
                   spacing: 10,
                   runSpacing: 8,
                   children: [
-                    FilledButton.icon(
-                      onPressed: _loadingClient ? null : _loadClientGames,
-                      icon: _loadingClient
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.download_outlined, size: 18),
-                      label: const Text('Load Games (getItems)'),
+                    UnaButton(
+                      loading: _loadingClient,
+                      leading: const PhosphorIcon(
+                        PhosphorIconsRegular.downloadSimple,
+                      ),
+                      onPressed: _loadClientGames,
+                      child: const Text('Load Games (getItems)'),
                     ),
-                    FilledButton.tonalIcon(
-                      onPressed: _loadingClient ? null : _fetchStaffPicks,
-                      icon: const Icon(Icons.star_outline, size: 18),
-                      label: const Text('Staff Picks (getByIds)'),
+                    UnaButton.secondary(
+                      loading: _loadingClient,
+                      leading: const PhosphorIcon(PhosphorIconsRegular.star),
+                      onPressed: _fetchStaffPicks,
+                      child: const Text('Staff Picks (getByIds)'),
                     ),
                   ],
                 ),
@@ -892,105 +897,59 @@ class _ExplorerPageState extends State<ExplorerPage> {
           ),
         ),
 
-        const SizedBox(height: 14),
+        const Gap.md(),
 
         // Inline Save New Game form (runs full Repository.setItem across all sources)
-        Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(4),
-            side: BorderSide(color: theme.colorScheme.outlineVariant),
+        UnaCard(
+          title: UnaRow(
+            gap: GapSize.sm,
+            children: [
+              PhosphorIcon(
+                PhosphorIconsRegular.floppyDisk,
+                color: scheme.tint,
+                size: 18,
+              ),
+              const Text('Save a New Game via Client (Repository.setItem)'),
+            ],
+          ),
+          description: const Text(
+            'Runs a full Repository.setItem through SourceList, hitting all '
+            'sources (L3 Server, L2 Hive, and L1 Memory). When Offline or '
+            '500 Errors are enabled, the write queues for automatic retry.',
           ),
           child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.save_alt_outlined,
-                      color: theme.colorScheme.primary,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Save a New Game via Client (Repository.setItem)',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Runs a full Repository.setItem through SourceList, hitting '
-                  'all sources (L3 Server, L2 Hive, and L1 Memory). When '
-                  'Offline or 500 Errors are enabled, the write queues for '
-                  'automatic retry.',
-                  style: theme.textTheme.bodySmall,
-                ),
-                const SizedBox(height: 12),
-                GameForm(
-                  submitLabel: 'Save via Client',
-                  onSubmit: _saveNewClientGame,
-                ),
-              ],
+            padding: const EdgeInsets.only(top: 12),
+            child: GameForm(
+              submitLabel: 'Save via Client',
+              onSubmit: _saveNewClientGame,
             ),
           ),
         ),
 
         if (_statusBanner != null) ...[
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.primaryContainer.withValues(alpha: 0.5),
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Text(
-              _statusBanner!,
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+          const Gap.sm(),
+          UnaAlert(
+            title: Text(_statusBanner!),
           ),
         ],
 
-        const SizedBox(height: 16),
+        const Gap.md(),
 
         if (_clientGames.isEmpty)
-          Card(
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(4),
-            ),
-            color: theme.colorScheme.surfaceContainerHighest.withValues(
-              alpha: 0.35,
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(28),
-              child: Column(
-                children: [
-                  const Text('🎮', style: TextStyle(fontSize: 36)),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Ready to explore dash_data_layer!',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Try this walkthrough:\n'
-                    '1. Click "Load Games" (default 5m TTL, or click 5s to watch TTL expire live!).\n'
-                    '2. Visit L3 Server, edit an existing cached game (making L1/L2 stale), then use RequestType.refresh here to pull fresh data.\n'
-                    '3. Search by title (e.g. "zelda" or "mario") across remote or local sources.\n'
-                    '4. Toggle Connectivity OFFLINE, boost a score or add a game, then toggle ONLINE to watch queued writes replay!',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ],
+          const UnaCard(
+            child: UnaEmpty(
+              icon: Text('🎮', style: TextStyle(fontSize: 32)),
+              title: Text('Ready to explore dash_data_layer!'),
+              description: Text(
+                '1. Click "Load Games" (default 5m TTL, or click 5s to watch '
+                'TTL expire live!).\n'
+                '2. Visit L3 Server, edit an existing cached game (making '
+                'L1/L2 stale), then use RequestType.refresh here to pull fresh '
+                'data.\n'
+                '3. Search by title (e.g. "zelda" or "mario") across remote or '
+                'local sources.\n'
+                '4. Toggle Connectivity OFFLINE, boost a score or add a game, '
+                'then toggle ONLINE to watch queued writes replay!',
               ),
             ),
           )
@@ -1002,162 +961,121 @@ class _ExplorerPageState extends State<ExplorerPage> {
               final inMem = memoryItemsById.containsKey(game.id);
               final inHive = hiveItemsById.containsKey(game.id);
               final ttlEntry = memTtls[game.id] ?? hiveTtls[game.id];
-              return SizedBox(
-                width: 280,
-                child: Card(
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(4),
-                    side: BorderSide(color: theme.colorScheme.outlineVariant),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              return UnaCard(
+                style: const UnaCardTheme(
+                  width: 285,
+                  padding: EdgeInsets.all(14),
+                ),
+                child: UnaColumn(
+                  gap: GapSize.xs,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    UnaRow(
+                      gap: GapSize.sm,
                       children: [
-                        Row(
-                          children: [
-                            Text(
-                              game.emoji,
-                              style: const TextStyle(fontSize: 24),
+                        Text(game.emoji, style: const TextStyle(fontSize: 22)),
+                        Expanded(
+                          child: Text(
+                            game.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.small.copyWith(
+                              fontWeight: FontWeight.w700,
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                game.title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.amber.withValues(alpha: 0.2),
-                                borderRadius: BorderRadius.circular(3),
-                              ),
-                              child: Text(
-                                '${game.rating}',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          '${game.studio} · ${game.releaseYear}',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                        Text(
-                          '${game.genre.label} · ${game.platform.label} · ${game.id}',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          children: [
-                            if (inMem)
-                              const _CacheDot(
-                                label: 'L1 Mem',
-                                color: Colors.teal,
-                              ),
-                            if (inHive)
-                              const _CacheDot(
-                                label: 'L2 Hive',
-                                color: Colors.indigo,
-                              ),
-                          ],
+                        UnaBadge.secondary(child: Text('${game.rating}')),
+                      ],
+                    ),
+                    Text(
+                      '${game.studio} · ${game.releaseYear}',
+                      style: theme.textTheme.caption,
+                    ),
+                    Text(
+                      '${game.genre.label} · ${game.platform.label} · '
+                      '${game.id}',
+                      style: theme.textTheme.caption.copyWith(
+                        color: scheme.mutedForeground,
+                      ),
+                    ),
+                    const Gap.xs(),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        if (inMem)
+                          UnaBadge.outline(
+                            backgroundColor: scheme.success.withValues(
+                              alpha: 0.14,
+                            ),
+                            foregroundColor: scheme.success,
+                            child: const Text('L1 Mem'),
+                          ),
+                        if (inHive)
+                          UnaBadge.outline(
+                            backgroundColor: scheme.tint.withValues(
+                              alpha: 0.14,
+                            ),
+                            foregroundColor: scheme.tint,
+                            child: const Text('L2 Hive'),
+                          ),
+                      ],
+                    ),
+                    if (ttlEntry != null) ...[
+                      const Gap.xs(),
+                      TtlIndicator(entry: ttlEntry, now: _now),
+                    ],
+                    const UnaDivider(margin: EdgeInsets.symmetric(vertical: 6)),
+                    UnaRow(
+                      gap: GapSize.xs,
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        UnaTooltip(
+                          builder: (_) => const Text(
+                            'Calls Repository.getById(id) using the selected '
+                            'RequestType, TTL, and allowExpired settings',
+                          ),
+                          child: UnaButton.ghost(
+                            size: UnaButtonSize.sm,
+                            onPressed: () => _inspectById(game),
+                            child: const Text('getById'),
+                          ),
                         ),
-                        if (ttlEntry != null) ...[
-                          const SizedBox(height: 8),
-                          TtlIndicator(entry: ttlEntry, now: _now),
-                        ],
-                        const Divider(height: 16),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            Tooltip(
-                              message:
-                                  'Calls Repository.getById(id) using the '
-                                  'selected RequestType, TTL, and allowExpired '
-                                  'settings',
-                              child: TextButton(
-                                onPressed: () => _inspectById(game),
-                                child: const Text('getById'),
-                              ),
+                        UnaTooltip(
+                          builder: (_) => const Text(
+                            'Increments Metascore by +1 (max 100) and saves '
+                            'via Repository.setItem (queues for retry when '
+                            'Offline or 500 Errors are ON)',
+                          ),
+                          child: UnaButton.ghost(
+                            size: UnaButtonSize.sm,
+                            leading: const PhosphorIcon(
+                              PhosphorIconsRegular.thumbsUp,
                             ),
-                            Tooltip(
-                              message:
-                                  'Increments Metascore by +1 (max 100) and '
-                                  'saves via Repository.setItem (queues for '
-                                  'retry when Offline or 500 Errors are ON)',
-                              child: TextButton.icon(
-                                onPressed: () => _boostRating(game),
-                                icon: const Icon(
-                                  Icons.thumb_up_alt_outlined,
-                                  size: 15,
-                                ),
-                                label: const Text('+1'),
-                              ),
-                            ),
-                            IconButton(
-                              tooltip:
-                                  'Deletes via Repository.deleteItem(id) '
-                                  '(queues for retry when Offline or 500 '
-                                  'Errors are ON)',
-                              icon: const Icon(
-                                Icons.delete_outline,
-                                size: 18,
-                                color: Colors.redAccent,
-                              ),
-                              onPressed: () => _deleteGame(game),
-                            ),
-                          ],
+                            onPressed: () => _boostRating(game),
+                            child: const Text('+1'),
+                          ),
+                        ),
+                        UnaIconButton.ghost(
+                          size: UnaButtonSize.sm,
+                          tooltip:
+                              'Deletes via Repository.deleteItem(id) '
+                              '(queues for retry when Offline or 500 Errors '
+                              'are ON)',
+                          semanticLabel: 'Delete ${game.title}',
+                          icon: PhosphorIcon(
+                            PhosphorIconsRegular.trash,
+                            color: scheme.destructive,
+                          ),
+                          onPressed: () => _deleteGame(game),
                         ),
                       ],
                     ),
-                  ),
+                  ],
                 ),
               );
             }).toList(),
           ),
       ],
-    );
-  }
-}
-
-class _CacheDot extends StatelessWidget {
-  const _CacheDot({required this.label, required this.color});
-
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(2),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.bold,
-          color: color,
-        ),
-      ),
     );
   }
 }

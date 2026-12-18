@@ -1,8 +1,9 @@
 import 'package:example/data/searchable_sources.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 /// Visualizes a cached record's remaining TTL as a compact countdown label
-/// and progress bar.
+/// and [UnaProgressBar].
 class TtlIndicator extends StatelessWidget {
   const TtlIndicator({
     super.key,
@@ -30,21 +31,23 @@ class TtlIndicator extends StatelessWidget {
     final e = entry;
     if (e == null) return const SizedBox.shrink();
 
+    final theme = UnaTheme.of(context);
+    final scheme = theme.colorScheme;
+
     if (e.ttl == null) {
-      return Row(
+      return UnaRow(
+        gap: GapSize.xs,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.all_inclusive,
+          PhosphorIcon(
+            PhosphorIconsRegular.infinity,
             size: 12,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            color: scheme.mutedForeground,
           ),
-          const SizedBox(width: 4),
           Text(
             '$labelPrefix: ∞ (no expiry)',
-            style: TextStyle(
-              fontSize: 10,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            style: theme.textTheme.caption.copyWith(
+              color: scheme.mutedForeground,
             ),
           ),
         ],
@@ -57,47 +60,50 @@ class TtlIndicator extends StatelessWidget {
 
     final Color color;
     if (isExpired) {
-      color = Colors.redAccent;
+      color = scheme.destructive;
     } else if (progress <= 0.25 || remaining.inSeconds <= 10) {
-      color = Colors.orange.shade700;
+      color = scheme.warning;
     } else {
-      color = Colors.green.shade700;
+      color = scheme.success;
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return UnaColumn(
+      gap: GapSize.xs,
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
+        UnaRow(
+          gap: GapSize.xs,
           children: [
-            Icon(
-              isExpired ? Icons.timer_off_outlined : Icons.timer_outlined,
+            PhosphorIcon(
+              isExpired
+                  ? PhosphorIconsRegular.clockCountdown
+                  : PhosphorIconsRegular.timer,
               size: 12,
               color: color,
             ),
-            const SizedBox(width: 4),
-            Text(
-              isExpired
-                  ? '$labelPrefix: EXPIRED'
-                  : '$labelPrefix: ${formatDuration(remaining)} / '
-                        '${formatDuration(e.ttl!)}',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                fontFamily: 'monospace',
-                color: color,
+            Expanded(
+              child: Text(
+                isExpired
+                    ? '$labelPrefix: EXPIRED'
+                    : '$labelPrefix: ${formatDuration(remaining)} / '
+                          '${formatDuration(e.ttl!)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.caption.copyWith(
+                  fontWeight: FontWeight.w600,
+                  fontFamily: 'monospace',
+                  color: color,
+                ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 3),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(2),
-          child: LinearProgressIndicator(
-            value: isExpired ? 1.0 : progress,
-            minHeight: 3,
-            backgroundColor: color.withValues(alpha: 0.15),
-            valueColor: AlwaysStoppedAnimation<Color>(color),
-          ),
+        UnaProgressBar(
+          value: isExpired ? 1.0 : progress,
+          height: 4,
+          color: color,
+          trackColor: color.withValues(alpha: 0.16),
         ),
       ],
     );

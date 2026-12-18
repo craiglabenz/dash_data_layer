@@ -5,7 +5,8 @@ import 'package:example/data/game_repository.dart';
 import 'package:example/data/log_store.dart';
 import 'package:example/main.dart';
 import 'package:example/models/video_game.dart';
-import 'package:flutter/material.dart';
+import 'package:example/widgetbook.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 
@@ -217,32 +218,82 @@ void main() {
     },
   );
 
-  testWidgets('renders Arcade Vault Explorer UI and source tabs', (tester) async {
-    tester.view.physicalSize = const Size(1400, 900);
+  testWidgets(
+    'renders all ExplorerPage tabs at 1920x1080 with zero layout errors',
+    (tester) async {
+      tester.view.physicalSize = const Size(1920, 1080);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ArcadeVaultApp(repository: repository, logStore: logStore),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // Verify Client App tab at 1920x1080
+      expect(find.text('Arcade Vault · dash_data_layer'), findsOneWidget);
+      expect(find.text('Client App'), findsOneWidget);
+      expect(find.text('L1 Memory'), findsOneWidget);
+      expect(find.text('L2 Hive'), findsOneWidget);
+      expect(find.text('L3 Server'), findsOneWidget);
+      expect(find.text('Online'), findsOneWidget);
+      expect(find.text('Search by Title'), findsOneWidget);
+      expect(find.text('5m (default)'), findsOneWidget);
+      expect(
+        find.text('Save a New Game via Client (Repository.setItem)'),
+        findsOneWidget,
+      );
+      expect(find.text('Save via Client'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Switch to L1 Memory Source Viewer tab at 1920x1080
+      await tester.tap(find.text('L1 Memory'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('L1: LocalMemorySource'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Switch to L2 Hive Source Viewer tab at 1920x1080
+      await tester.tap(find.text('L2 Hive'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('L2: HiveSource'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Switch to L3 Simulated Server Source Viewer tab at 1920x1080
+      await tester.tap(find.text('L3 Server'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(
+        find.text('L3: Simulated Server (Hive-backed Remote)'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Simulate Another Client Adding a Server Record'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+
+      // Unmount widget tree so ExplorerPage's periodic TTL timer is disposed.
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('renders ArcadeVaultWidgetbook at 1920x1080 with zero layout errors', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(
-      ArcadeVaultApp(repository: repository, logStore: logStore),
-    );
+    await tester.pumpWidget(const ArcadeVaultWidgetbook());
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.text('Arcade Vault · dash_data_layer'), findsOneWidget);
-    expect(find.text('Client App'), findsOneWidget);
-    expect(find.text('L1 Memory'), findsOneWidget);
-    expect(find.text('L2 Hive'), findsOneWidget);
-    expect(find.text('L3 Server'), findsOneWidget);
-    expect(find.text('Online'), findsOneWidget);
-    expect(find.text('Search by Title'), findsOneWidget);
-    expect(find.text('5m (default)'), findsOneWidget);
-    expect(
-      find.text('Save a New Game via Client (Repository.setItem)'),
-      findsOneWidget,
-    );
-    expect(find.text('Save via Client'), findsOneWidget);
-
-    // Unmount widget tree so ExplorerPage's periodic TTL timer is disposed.
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

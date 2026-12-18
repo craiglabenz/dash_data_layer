@@ -2,10 +2,11 @@ import 'package:example/data/searchable_sources.dart';
 import 'package:example/models/video_game.dart';
 import 'package:example/ui/widgets/game_form.dart';
 import 'package:example/ui/widgets/ttl_indicator.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 /// Independent, browsable content viewer for a single [Source] layer
-/// (L1 Memory, L2 Hive, or L3 Simulated Server).
+/// (L1 Memory, L2 Hive, or L3 Simulated Server), built with `pkg:una`.
 class SourceViewer extends StatefulWidget {
   const SourceViewer({
     super.key,
@@ -78,33 +79,33 @@ class _SourceViewerState extends State<SourceViewer> {
 
   Future<void> _openEditServerDialog(VideoGame game) async {
     if (widget.onUpdateServerRecord == null) return;
-    await showDialog<void>(
+    await showUnaDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+      builder: (context) => UnaDialog(
         title: Text('Edit "${game.title}" on Simulated Server'),
-        content: SizedBox(
+        description: const Text(
+          'Modifying this record directly on the server simulates another '
+          'client changing remote state. Local L1/L2 caches will hold the '
+          'stale version until refreshed or TTL expires.',
+        ),
+        actions: [
+          UnaButton.outline(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+        ],
+        style: const UnaDialogTheme(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+        ),
+        child: SizedBox(
           width: 560,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Modifying this record directly on the server simulates '
-                'another client changing remote state. Local L1/L2 caches '
-                'will hold the stale version until refreshed or TTL expires.',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 12),
-              GameForm(
-                initialGame: game,
-                submitLabel: 'Update on Server DB',
-                onSubmit: (updated) async {
-                  await widget.onUpdateServerRecord!(updated);
-                  if (context.mounted) Navigator.of(context).pop();
-                },
-              ),
-            ],
+          child: GameForm(
+            initialGame: game,
+            submitLabel: 'Update on Server DB',
+            onSubmit: (updated) async {
+              await widget.onUpdateServerRecord!(updated);
+              if (context.mounted) Navigator.of(context).pop();
+            },
           ),
         ),
       ),
@@ -113,7 +114,8 @@ class _SourceViewerState extends State<SourceViewer> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final theme = UnaTheme.of(context);
+    final scheme = theme.colorScheme;
     final displayedItems = _filteredItems ?? widget.items;
     final presentIds = widget.items.map((g) => g.id).whereType<String>().toSet();
     final missingFromThisSource = widget.isServer
@@ -124,174 +126,148 @@ class _SourceViewerState extends State<SourceViewer> {
       padding: const EdgeInsets.all(16),
       children: [
         // Header banner
-        Card(
-          color: widget.accentColor.withValues(alpha: 0.08),
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(4),
-            side: BorderSide(color: widget.accentColor.withValues(alpha: 0.3)),
-          ),
-          child: Padding(
+        UnaCard(
+          style: UnaCardTheme(
             padding: const EdgeInsets.all(14),
-            child: Row(
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: widget.accentColor.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Icon(widget.icon, color: widget.accentColor, size: 20),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        widget.title,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(widget.subtitle, style: theme.textTheme.bodySmall),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                _StatPill(
-                  label: '${widget.items.length} stored',
-                  color: widget.accentColor,
-                ),
-                if (!widget.isServer) ...[
-                  const SizedBox(width: 8),
-                  _StatPill(
-                    label: '${missingFromThisSource.length} not cached',
-                    color: Colors.orange,
-                  ),
-                ],
-                if (widget.onClear != null) ...[
-                  const SizedBox(width: 12),
-                  OutlinedButton.icon(
-                    onPressed: widget.items.isEmpty ? null : widget.onClear,
-                    icon: const Icon(Icons.delete_sweep_outlined, size: 18),
-                    label: const Text('Clear Cache'),
-                  ),
-                ],
-              ],
+            backgroundColor: widget.accentColor.withValues(alpha: 0.08),
+            border: UnaBorder.all(
+              color: widget.accentColor.withValues(alpha: 0.35),
             ),
+          ),
+          child: UnaRow(
+            gap: GapSize.md,
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: widget.accentColor.withValues(alpha: 0.18),
+                  borderRadius: theme.radii.sm,
+                ),
+                child: Center(
+                  child: PhosphorIcon(
+                    widget.icon,
+                    color: widget.accentColor,
+                    size: 20,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: UnaColumn(
+                  gap: GapSize.xs,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.title,
+                      style: theme.textTheme.large.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(widget.subtitle, style: theme.textTheme.muted),
+                  ],
+                ),
+              ),
+              UnaBadge.outline(
+                backgroundColor: widget.accentColor.withValues(alpha: 0.14),
+                foregroundColor: widget.accentColor,
+                child: Text('${widget.items.length} stored'),
+              ),
+              if (!widget.isServer)
+                UnaBadge.outline(
+                  backgroundColor: scheme.warning.withValues(alpha: 0.14),
+                  foregroundColor: scheme.warning,
+                  child: Text('${missingFromThisSource.length} not cached'),
+                ),
+              if (widget.onClear != null)
+                UnaButton.outline(
+                  size: UnaButtonSize.sm,
+                  leading: const PhosphorIcon(PhosphorIconsRegular.broom),
+                  onPressed: widget.items.isEmpty ? null : widget.onClear,
+                  child: const Text('Clear Cache'),
+                ),
+            ],
           ),
         ),
 
         // Server-only form to simulate another client saving new records
         if (widget.isServer && widget.onAddServerRecord != null) ...[
-          const SizedBox(height: 14),
-          Card(
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(4),
-              side: BorderSide(color: theme.colorScheme.outlineVariant),
+          const Gap.md(),
+          UnaCard(
+            title: UnaRow(
+              gap: GapSize.sm,
+              children: [
+                PhosphorIcon(
+                  PhosphorIconsRegular.cloudArrowUp,
+                  color: widget.accentColor,
+                  size: 18,
+                ),
+                const Text('Simulate Another Client Adding a Server Record'),
+              ],
+            ),
+            description: const Text(
+              'Writes directly to the simulated remote database without '
+              'touching L1 Memory or L2 Hive. You can also click the edit '
+              'button on any existing card below to make local caches stale.',
             ),
             child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.cloud_upload_outlined,
-                        color: widget.accentColor,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Simulate Another Client Adding a Server Record',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Writes directly to the simulated remote database without '
-                    'touching L1 Memory or L2 Hive. You can also click "Edit '
-                    'on Server" on any existing card below to make local '
-                    'caches stale.',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 12),
-                  GameForm(
-                    submitLabel: 'Add to Server DB',
-                    onSubmit: widget.onAddServerRecord!,
-                  ),
-                ],
+              padding: const EdgeInsets.only(top: 12),
+              child: GameForm(
+                submitLabel: 'Add to Server DB',
+                onSubmit: widget.onAddServerRecord!,
               ),
             ),
           ),
         ],
 
-        const SizedBox(height: 14),
+        const Gap.md(),
 
         // Source-level title search bar (uses source.searchByTitle)
-        Row(
+        UnaRow(
+          gap: GapSize.md,
           children: [
             Expanded(
               child: Text(
                 widget.isServer
-                    ? 'All Records on Simulated Server (${displayedItems.length}/${widget.items.length})'
-                    : 'Currently Cached in ${widget.title} (${displayedItems.length}/${widget.items.length})',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.bold,
+                    ? 'All Records on Simulated Server '
+                          '(${displayedItems.length}/${widget.items.length})'
+                    : 'Currently Cached in ${widget.title} '
+                          '(${displayedItems.length}/${widget.items.length})',
+                style: theme.textTheme.small.copyWith(
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
             SizedBox(
-              width: 240,
-              child: TextField(
+              width: 260,
+              child: UnaTextField(
                 controller: _searchController,
-                decoration: InputDecoration(
-                  hintText: 'Search this source by title...',
-                  prefixIcon: const Icon(Icons.search, size: 18),
-                  suffixIcon: _searchController.text.isNotEmpty
-                      ? IconButton(
-                          icon: const Icon(Icons.clear, size: 16),
-                          onPressed: () {
-                            _searchController.clear();
-                            _runSearch('');
-                          },
-                        )
-                      : null,
-                  border: const OutlineInputBorder(),
-                  isDense: true,
+                placeholder: const Text('Search this source by title...'),
+                clearable: true,
+                leading: PhosphorIcon(
+                  PhosphorIconsRegular.magnifyingGlass,
+                  size: 16,
+                  color: scheme.mutedForeground,
                 ),
                 onChanged: _runSearch,
               ),
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        const Gap.sm(),
         if (displayedItems.isEmpty)
-          Card(
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(4),
-            ),
-            color: theme.colorScheme.surfaceContainerHighest.withValues(
-              alpha: 0.4,
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Center(
-                child: Text(
-                  _searchController.text.trim().isNotEmpty
-                      ? 'No records in this source match "${_searchController.text.trim()}".'
-                      : 'No records cached in this source yet. Load data in the '
-                            'Client App tab to see write-through caching in action!',
-                ),
+          UnaCard(
+            child: UnaEmpty(
+              title: Text(
+                _searchController.text.trim().isNotEmpty
+                    ? 'No matching records'
+                    : 'No records cached yet',
+              ),
+              description: Text(
+                _searchController.text.trim().isNotEmpty
+                    ? 'No records in this source match '
+                          '"${_searchController.text.trim()}".'
+                    : 'Load data in the Client App tab to see write-through '
+                          'caching in action.',
               ),
             ),
           )
@@ -317,13 +293,13 @@ class _SourceViewerState extends State<SourceViewer> {
                     : null,
                 badges: [
                   if (serverOnly)
-                    const _Badge('Server Only', Colors.deepOrange),
+                    _BadgeSpec('Server Only', scheme.warning),
                   if (staleLocally)
-                    const _Badge('Stale Locally', Colors.redAccent),
+                    _BadgeSpec('Stale Locally', scheme.destructive),
                   if (widget.isServer && inMem)
-                    const _Badge('In L1 Memory', Colors.teal),
+                    _BadgeSpec('In L1 Memory', scheme.success),
                   if (widget.isServer && inHive)
-                    const _Badge('In L2 Hive', Colors.indigo),
+                    _BadgeSpec('In L2 Hive', scheme.tint),
                 ],
               );
             }).toList(),
@@ -331,27 +307,24 @@ class _SourceViewerState extends State<SourceViewer> {
 
         // Missing from local cache section (for local sources only)
         if (!widget.isServer && missingFromThisSource.isNotEmpty) ...[
-          const SizedBox(height: 24),
+          const Gap.xl(),
           Text(
-            'On Server, Missing from ${widget.title} (${missingFromThisSource.length})',
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.bold,
-              color: Colors.orange.shade800,
+            'On Server, Missing from ${widget.title} '
+            '(${missingFromThisSource.length})',
+            style: theme.textTheme.small.copyWith(
+              fontWeight: FontWeight.w600,
+              color: scheme.warning,
             ),
           ),
-          const SizedBox(height: 8),
+          const Gap.sm(),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: missingFromThisSource.map((game) {
-              return Chip(
-                avatar: Text(game.emoji),
+              return UnaChip(
+                variant: UnaChipVariant.soft,
+                leading: Text(game.emoji),
                 label: Text('${game.title} (${game.id})'),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(3),
-                ),
-                backgroundColor: Colors.orange.withValues(alpha: 0.08),
-                side: BorderSide(color: Colors.orange.withValues(alpha: 0.3)),
               );
             }).toList(),
           ),
@@ -361,34 +334,8 @@ class _SourceViewerState extends State<SourceViewer> {
   }
 }
 
-class _StatPill extends StatelessWidget {
-  const _StatPill({required this.label, required this.color});
-
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(3),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: color,
-          fontWeight: FontWeight.w600,
-          fontSize: 12,
-        ),
-      ),
-    );
-  }
-}
-
-class _Badge {
-  const _Badge(this.label, this.color);
+class _BadgeSpec {
+  const _BadgeSpec(this.label, this.color);
   final String label;
   final Color color;
 }
@@ -403,98 +350,80 @@ class _SourceRecordCard extends StatelessWidget {
   });
 
   final VideoGame game;
-  final List<_Badge> badges;
+  final List<_BadgeSpec> badges;
   final DateTime now;
   final CacheTtlEntry? ttlEntry;
   final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return SizedBox(
-      width: 275,
-      child: Card(
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(4),
-          side: BorderSide(color: theme.colorScheme.outlineVariant),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final theme = UnaTheme.of(context);
+    final scheme = theme.colorScheme;
+    return UnaCard(
+      style: const UnaCardTheme(
+        width: 280,
+        padding: EdgeInsets.all(12),
+      ),
+      child: UnaColumn(
+        gap: GapSize.xs,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          UnaRow(
+            gap: GapSize.sm,
             children: [
-              Row(
-                children: [
-                  Text(game.emoji, style: const TextStyle(fontSize: 20)),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      game.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+              Text(game.emoji, style: const TextStyle(fontSize: 18)),
+              Expanded(
+                child: Text(
+                  game.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.small.copyWith(
+                    fontWeight: FontWeight.w600,
                   ),
-                  if (onEdit != null)
-                    IconButton(
-                      tooltip: 'Edit on Server (makes local caches stale)',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.edit_outlined, size: 16),
-                      onPressed: onEdit,
-                    ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '${game.id} · ${game.genre.label} · ${game.platform.label} · '
-                '${game.releaseYear}',
-                style: theme.textTheme.bodySmall,
-              ),
-              Text(
-                '${game.studio} · Score ${game.rating}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
-              if (ttlEntry != null) ...[
-                const SizedBox(height: 8),
-                TtlIndicator(entry: ttlEntry, now: now),
-              ],
-              if (badges.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: badges
-                      .map(
-                        (b) => Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: b.color.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                          child: Text(
-                            b.label,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: b.color,
-                            ),
-                          ),
-                        ),
-                      )
-                      .toList(),
+              if (onEdit != null)
+                UnaIconButton.ghost(
+                  size: UnaButtonSize.sm,
+                  tooltip: 'Edit on Server (makes local caches stale)',
+                  semanticLabel: 'Edit ${game.title} on server',
+                  icon: const PhosphorIcon(PhosphorIconsRegular.pencilSimple),
+                  onPressed: onEdit,
                 ),
-              ],
             ],
           ),
-        ),
+          Text(
+            '${game.id} · ${game.genre.label} · ${game.platform.label} · '
+            '${game.releaseYear}',
+            style: theme.textTheme.caption,
+          ),
+          Text(
+            '${game.studio} · Score ${game.rating}',
+            style: theme.textTheme.caption.copyWith(
+              color: scheme.mutedForeground,
+            ),
+          ),
+          if (ttlEntry != null) ...[
+            const Gap.xs(),
+            TtlIndicator(entry: ttlEntry, now: now),
+          ],
+          if (badges.isNotEmpty) ...[
+            const Gap.xs(),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: badges
+                  .map(
+                    (b) => UnaBadge.outline(
+                      backgroundColor: b.color.withValues(alpha: 0.14),
+                      foregroundColor: b.color,
+                      child: Text(b.label),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
+        ],
       ),
     );
   }

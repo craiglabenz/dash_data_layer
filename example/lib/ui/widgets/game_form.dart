@@ -1,9 +1,11 @@
 import 'package:example/models/video_game.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
-/// Reusable form for creating or editing a [VideoGame]. Used both in the
-/// Client UI (for `Repository.setItem`) and inline in the Server-Side Source
-/// Viewer (to simulate another client writing directly to the server).
+/// Reusable form for creating or editing a [VideoGame] built with `pkg:una`.
+/// Used both in the Client UI (for `Repository.setItem`) and inline in the
+/// Server-Side Source Viewer (to simulate another client writing directly to
+/// the server).
 class GameForm extends StatefulWidget {
   const GameForm({
     super.key,
@@ -21,13 +23,13 @@ class GameForm extends StatefulWidget {
 }
 
 class _GameFormState extends State<GameForm> {
-  final _formKey = GlobalKey<FormState>();
   late final TextEditingController _titleController;
   late final TextEditingController _studioController;
   late final TextEditingController _yearController;
   late GameGenre _genre;
   late GamePlatform _platform;
   late double _rating;
+  String? _titleError;
   bool _submitting = false;
 
   @override
@@ -53,12 +55,19 @@ class _GameFormState extends State<GameForm> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() => _submitting = true);
+    final title = _titleController.text.trim();
+    if (title.isEmpty) {
+      setState(() => _titleError = 'Game title is required');
+      return;
+    }
+    setState(() {
+      _titleError = null;
+      _submitting = true;
+    });
     try {
       final game = VideoGame(
         id: widget.initialGame?.id,
-        title: _titleController.text.trim(),
+        title: title,
         genre: _genre,
         platform: _platform,
         releaseYear: int.tryParse(_yearController.text.trim()) ?? 2025,
@@ -83,135 +92,118 @@ class _GameFormState extends State<GameForm> {
 
   @override
   Widget build(BuildContext context) {
-    return Form(
-      key: _formKey,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              SizedBox(
-                width: 240,
-                child: TextFormField(
+    final theme = UnaTheme.of(context);
+    return UnaColumn(
+      gap: GapSize.md,
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            SizedBox(
+              width: 240,
+              child: InputDecorator(
+                label: const Text('Game Title *'),
+                error: _titleError != null ? Text(_titleError!) : null,
+                child: UnaTextField(
                   controller: _titleController,
-                  decoration: const InputDecoration(
-                    labelText: 'Game Title *',
-                    hintText: 'e.g. Hollow Knight: Silksong',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  validator: (v) =>
-                      (v == null || v.trim().isEmpty) ? 'Required' : null,
+                  placeholder: const Text('e.g. Hollow Knight: Silksong'),
+                  clearable: true,
+                  onChanged: (_) {
+                    if (_titleError != null) {
+                      setState(() => _titleError = null);
+                    }
+                  },
                 ),
               ),
-              SizedBox(
-                width: 180,
-                child: TextFormField(
+            ),
+            SizedBox(
+              width: 180,
+              child: InputDecorator(
+                label: const Text('Studio'),
+                child: UnaTextField(
                   controller: _studioController,
-                  decoration: const InputDecoration(
-                    labelText: 'Studio',
-                    hintText: 'e.g. Team Cherry',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
+                  placeholder: const Text('e.g. Team Cherry'),
                 ),
               ),
-              SizedBox(
-                width: 100,
-                child: TextFormField(
+            ),
+            SizedBox(
+              width: 100,
+              child: InputDecorator(
+                label: const Text('Year'),
+                child: UnaTextField(
                   controller: _yearController,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Year',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
+                  placeholder: const Text('2025'),
                 ),
               ),
-              SizedBox(
-                width: 150,
-                child: DropdownButtonFormField<GameGenre>(
-                  isExpanded: true,
-                  initialValue: _genre,
-                  decoration: const InputDecoration(
-                    labelText: 'Genre',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: GameGenre.values
-                      .map(
-                        (g) => DropdownMenuItem(
-                          value: g,
-                          child: Text('${g.emoji} ${g.label}'),
-                        ),
-                      )
-                      .toList(),
+            ),
+            SizedBox(
+              width: 165,
+              child: InputDecorator(
+                label: const Text('Genre'),
+                child: UnaSelect<GameGenre>(
+                  value: _genre,
                   onChanged: (v) {
                     if (v != null) setState(() => _genre = v);
                   },
+                  options: [
+                    for (final g in GameGenre.values)
+                      UnaSelectOption(
+                        value: g,
+                        label: '${g.emoji} ${g.label}',
+                      ),
+                  ],
                 ),
               ),
-              SizedBox(
-                width: 150,
-                child: DropdownButtonFormField<GamePlatform>(
-                  isExpanded: true,
-                  initialValue: _platform,
-                  decoration: const InputDecoration(
-                    labelText: 'Platform',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: GamePlatform.values
-                      .map(
-                        (p) => DropdownMenuItem(
-                          value: p,
-                          child: Text(p.label),
-                        ),
-                      )
-                      .toList(),
+            ),
+            SizedBox(
+              width: 165,
+              child: InputDecorator(
+                label: const Text('Platform'),
+                child: UnaSelect<GamePlatform>(
+                  value: _platform,
                   onChanged: (v) {
                     if (v != null) setState(() => _platform = v);
                   },
+                  options: [
+                    for (final p in GamePlatform.values)
+                      UnaSelectOption(value: p, label: p.label),
+                  ],
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Text(
-                'Metascore: ${_rating.round()}',
-                style: Theme.of(context).textTheme.labelLarge,
+            ),
+          ],
+        ),
+        UnaRow(
+          gap: GapSize.md,
+          children: [
+            Text(
+              'Metascore: ${_rating.round()}',
+              style: theme.textTheme.small.copyWith(
+                fontWeight: FontWeight.w600,
               ),
-              Expanded(
-                child: Slider(
-                  value: _rating,
-                  min: 50,
-                  max: 100,
-                  divisions: 50,
-                  label: _rating.round().toString(),
-                  onChanged: (v) => setState(() => _rating = v),
-                ),
+            ),
+            Expanded(
+              child: UnaSlider(
+                value: _rating,
+                min: 50,
+                max: 100,
+                divisions: 50,
+                onChanged: (v) => setState(() => _rating = v),
               ),
-              const SizedBox(width: 8),
-              FilledButton.icon(
-                onPressed: _submitting ? null : _submit,
-                icon: _submitting
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.add_circle_outline, size: 18),
-                label: Text(widget.submitLabel),
-              ),
-            ],
-          ),
-        ],
-      ),
+            ),
+            UnaButton(
+              loading: _submitting,
+              leading: const PhosphorIcon(PhosphorIconsRegular.plus),
+              onPressed: _submit,
+              child: Text(widget.submitLabel),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

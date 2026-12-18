@@ -1,8 +1,9 @@
 import 'package:example/data/log_store.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 /// Live, filterable console displaying operations, retries, connectivity
-/// transitions, and internal `data_layer` logs.
+/// transitions, and internal `data_layer` logs using `pkg:una` widgets.
 class OperationLogPanel extends StatefulWidget {
   const OperationLogPanel({
     super.key,
@@ -18,15 +19,15 @@ class OperationLogPanel extends StatefulWidget {
 class _OperationLogPanelState extends State<OperationLogPanel> {
   LogCategory? _selectedCategory;
 
-  Color _colorFor(LogCategory category, bool isError) {
-    if (isError) return Colors.redAccent;
+  Color _colorFor(UnaColorScheme scheme, LogCategory category, bool isError) {
+    if (isError) return scheme.destructive;
     return switch (category) {
-      LogCategory.operation => Colors.blue,
-      LogCategory.retry => Colors.purple,
-      LogCategory.connectivity => Colors.teal,
-      LogCategory.source => Colors.amber.shade800,
-      LogCategory.server => Colors.indigo,
-      LogCategory.dataLayer => Colors.blueGrey,
+      LogCategory.operation => scheme.tint,
+      LogCategory.retry => scheme.chart2,
+      LogCategory.connectivity => scheme.success,
+      LogCategory.source => scheme.warning,
+      LogCategory.server => scheme.primary,
+      LogCategory.dataLayer => scheme.mutedForeground,
     };
   }
 
@@ -40,7 +41,9 @@ class _OperationLogPanelState extends State<OperationLogPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final theme = UnaTheme.of(context);
+    final scheme = theme.colorScheme;
+
     return ListenableBuilder(
       listenable: widget.logStore,
       builder: (context, _) {
@@ -50,34 +53,39 @@ class _OperationLogPanelState extends State<OperationLogPanel> {
                   .where((e) => e.category == _selectedCategory)
                   .toList();
 
-        return Container(
+        return DecoratedBox(
           decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerLowest,
-            border: Border(
-              left: BorderSide(color: theme.colorScheme.outlineVariant),
-            ),
+            color: scheme.card,
+            border: Border(left: BorderSide(color: scheme.border)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 10, 8, 6),
-                child: Row(
+                child: UnaRow(
+                  gap: GapSize.sm,
                   children: [
-                    const Icon(Icons.terminal, size: 18),
-                    const SizedBox(width: 8),
+                    PhosphorIcon(
+                      PhosphorIconsRegular.terminal,
+                      size: 16,
+                      color: scheme.foreground,
+                    ),
                     Expanded(
                       child: Text(
                         'Operation & Retry Log (${entries.length})',
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
+                        style: theme.textTheme.small.copyWith(
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
-                    IconButton(
+                    UnaIconButton.ghost(
                       tooltip: 'Clear log',
-                      icon: const Icon(Icons.clear_all, size: 18),
+                      semanticLabel: 'Clear log',
+                      size: UnaButtonSize.sm,
+                      icon: const PhosphorIcon(PhosphorIconsRegular.broom),
                       onPressed: widget.logStore.entries.isEmpty
                           ? null
                           : widget.logStore.clear,
@@ -87,102 +95,99 @@ class _OperationLogPanelState extends State<OperationLogPanel> {
               ),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Row(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                child: UnaRow(
+                  gap: GapSize.xs,
                   children: [
-                    FilterChip(
+                    UnaChip(
                       label: const Text('All'),
                       selected: _selectedCategory == null,
                       onSelected: (_) =>
                           setState(() => _selectedCategory = null),
-                      visualDensity: VisualDensity.compact,
                     ),
-                    const SizedBox(width: 6),
-                    ...LogCategory.values.map(
-                      (cat) => Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: FilterChip(
-                          label: Text(cat.label),
-                          selected: _selectedCategory == cat,
-                          onSelected: (_) => setState(
-                            () => _selectedCategory = _selectedCategory == cat
-                                ? null
-                                : cat,
-                          ),
-                          visualDensity: VisualDensity.compact,
+                    for (final cat in LogCategory.values)
+                      UnaChip(
+                        label: Text(cat.label),
+                        selected: _selectedCategory == cat,
+                        onSelected: (_) => setState(
+                          () => _selectedCategory = _selectedCategory == cat
+                              ? null
+                              : cat,
                         ),
                       ),
-                    ),
                   ],
                 ),
               ),
-              const Divider(height: 12),
+              const UnaDivider(margin: EdgeInsets.zero),
               Expanded(
                 child: entries.isEmpty
                     ? const Center(
-                        child: Text('No log entries yet.'),
+                        child: UnaEmpty(
+                          title: Text('No log entries yet'),
+                          description: Text(
+                            'Run an operation or toggle connectivity to watch '
+                            'events stream in.',
+                          ),
+                        ),
                       )
                     : ListView.separated(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
+                          horizontal: 12,
+                          vertical: 8,
                         ),
                         itemCount: entries.length,
-                        separatorBuilder: (_, _) => const Divider(height: 8),
+                        separatorBuilder: (_, _) => const UnaDivider(
+                          margin: EdgeInsets.symmetric(vertical: 6),
+                        ),
                         itemBuilder: (context, index) {
                           final entry = entries[index];
                           final color = _colorFor(
+                            scheme,
                             entry.category,
                             entry.isError,
                           );
-                          return Column(
+                          return UnaColumn(
+                            gap: GapSize.xs,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
+                              UnaRow(
+                                gap: GapSize.sm,
                                 children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 1,
+                                  UnaBadge.outline(
+                                    backgroundColor: color.withValues(
+                                      alpha: 0.12,
                                     ),
-                                    decoration: BoxDecoration(
-                                      color: color.withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(2),
-                                    ),
+                                    foregroundColor: color,
                                     child: Text(
                                       entry.category.label.toUpperCase(),
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                        color: color,
-                                      ),
                                     ),
                                   ),
-                                  const SizedBox(width: 6),
                                   Text(
                                     _formatTime(entry.timestamp),
-                                    style: theme.textTheme.labelSmall?.copyWith(
+                                    style: theme.textTheme.caption.copyWith(
                                       fontFamily: 'monospace',
-                                      color: theme.colorScheme.onSurfaceVariant,
+                                      color: scheme.mutedForeground,
                                     ),
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 3),
                               Text(
                                 entry.title,
-                                style: theme.textTheme.bodySmall?.copyWith(
+                                style: theme.textTheme.small.copyWith(
                                   fontWeight: FontWeight.w500,
                                   color: entry.isError
-                                      ? Colors.redAccent
-                                      : null,
+                                      ? scheme.destructive
+                                      : scheme.foreground,
                                 ),
                               ),
                               if (entry.detail != null)
                                 Text(
                                   entry.detail!,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
+                                  style: theme.textTheme.caption.copyWith(
+                                    color: scheme.mutedForeground,
                                   ),
                                 ),
                             ],
