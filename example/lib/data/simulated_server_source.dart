@@ -1,4 +1,5 @@
 import 'package:data_layer/data_layer.dart';
+import 'package:data_layer_hive/data_layer_hive.dart';
 import 'package:example/data/log_store.dart';
 import 'package:example/data/searchable_sources.dart';
 import 'package:example/models/video_game.dart';
@@ -14,7 +15,13 @@ class SimulatedServerSource extends SearchableHiveSource {
     required this.logStore,
     this.simulatedLatency = const Duration(milliseconds: 180),
     this.onDataChanged,
-  }) : super(ttl: null);
+  }) : super.withCustomExpiry(
+         itemsExpiryCache: HiveCache<DateTime>(
+           '${boxName}_items_expiry',
+           hiveInit,
+         ),
+         ttl: null,
+       );
 
   /// This lie is the whole point of this class: it uses local Hive storage
   /// under the hood while telling [SourceList] that it is a remote source.

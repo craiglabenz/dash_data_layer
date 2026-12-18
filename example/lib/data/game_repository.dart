@@ -9,113 +9,10 @@ import 'package:example/data/simulated_server_source.dart';
 import 'package:example/models/video_game.dart';
 import 'package:flutter/foundation.dart';
 
-/// Subclass of [DefaultRetryPolicy] that surfaces retry lifecycle events into
-/// [OperationLogStore] and notifies UI observers whenever the pending retry
-/// queue changes.
-class ObservableRetryPolicy extends DefaultRetryPolicy<VideoGame> {
-  ObservableRetryPolicy({
-    required super.maxRetries,
-    super.maxWait,
-    required super.readsPersistence,
-    required super.writesPersistence,
-    required this.logStore,
-    required this.onRetryStateChanged,
-  }) {
-    _emitSub = onRetryOperation().listen((op) {
-      logStore.log(
-        LogCategory.retry,
-        'Backoff timer fired — retrying ${_describeOp(op)} '
-        '(attempt #${op.attemptNumber})',
-      );
-      onRetryStateChanged();
-    });
-  }
-
-  final OperationLogStore logStore;
-  final VoidCallback onRetryStateChanged;
-  StreamSubscription<Operation<VideoGame>>? _emitSub;
-
-  final _pendingById = <String, Operation<VideoGame>>{};
-
-  List<Operation<VideoGame>> get pendingOperations =>
-      List.unmodifiable(_pendingById.values);
-
-  static String _describeOp(Operation<VideoGame> op) => switch (op) {
-    ReadOperation<VideoGame>(:final itemId) => 'getById($itemId)',
-    ReadListOperation<VideoGame>() => 'getItems()',
-    ReadByIdsOperation<VideoGame>(:final itemIds) =>
-      'getByIds(${itemIds.length} ids)',
-    WriteOperation<VideoGame>(:final item) => 'setItem("${item.title}")',
-    WriteListOperation<VideoGame>(:final items) =>
-      'setItems(${items.length} items)',
-    DeleteOperation<VideoGame>(:final itemId) => 'deleteItem($itemId)',
-    DeleteListOperation<VideoGame>() => 'deleteItems()',
-    SendMessageOperation<VideoGame>() => 'sendMessage()',
-    WatchOperation<VideoGame>(:final itemId) => 'watch($itemId)',
-    WatchListOperation<VideoGame>() => 'watchList()',
-    WatchByIdsOperation<VideoGame>(:final itemIds) =>
-      'watchByIds(${itemIds.length} ids)',
-  };
-
-  @override
-  Future<void> storeOperationForRetry(
-    Operation<VideoGame> operation,
-    FailureReason reason,
-  ) async {
-    _pendingById[operation.operationId] = operation;
-    final persistenceLabel = operation.isRead ? 'InMemory' : 'Hive (durable)';
-    final mode = reason == FailureReason.connectivity
-        ? 'saved for reconnect'
-        : 'scheduled with exponential backoff';
-    logStore.log(
-      LogCategory.retry,
-      'Queued ${_describeOp(operation)} [$persistenceLabel] — $mode',
-      detail: 'reason=${reason.name}, attempt=#${operation.attemptNumber}',
-    );
-    await super.storeOperationForRetry(operation, reason);
-    onRetryStateChanged();
-  }
-
-  @override
-  Future<List<Operation<VideoGame>>> onReconnected() async {
-    final ops = await super.onReconnected();
-    if (ops.isNotEmpty) {
-      logStore.log(
-        LogCategory.retry,
-        'Connectivity restored! Replaying ${ops.length} queued '
-        'operation${ops.length == 1 ? '' : 's'} in chronological order',
-        detail: ops.map(_describeOp).join(', '),
-      );
-    }
-    onRetryStateChanged();
-    return ops;
-  }
-
-  @override
-  Future<void> markComplete(Operation<VideoGame> operation) async {
-    final removed = _pendingById.remove(operation.operationId);
-    await super.markComplete(operation);
-    if (removed != null) {
-      logStore.log(
-        LogCategory.retry,
-        'Completed & cleared retry for ${_describeOp(operation)}',
-        detail: 'Removed from durable retry persistence via markComplete()',
-      );
-    }
-    onRetryStateChanged();
-  }
-
-  @override
-  Future<void> close() async {
-    await _emitSub?.cancel();
-    await super.close();
-  }
-}
-
 /// Complete 3-tier [Repository] for [VideoGame]s:
-///   L1: [LocalMemorySource] (RAM cache)
-///   L2: [HiveSource] (IndexedDB / Disk cache)
-///   L3: [SimulatedServerSource] (RemoteMemorySource seeded with 24 games)
+///   L1: [SearchableMemorySource] (RAM cache)
+///   L2: [SearchableHiveSource] (IndexedDB / Disk cache)
+///   L3: [SimulatedServerSource] (Hive-backed fake remote DB seeded with 24 games)
 class GameRepository extends Repository<VideoGame> with ChangeNotifier {
   GameRepository._({
     required SourceList<VideoGame> sourceList,
@@ -125,7 +22,9 @@ class GameRepository extends Repository<VideoGame> with ChangeNotifier {
     required this.connectivityService,
     required this.retryPolicy,
     required this.logStore,
-  }) : super(sourceList);
+  }) : super(sourceList) {
+    _retryEventSub = retryPolicy.events.listen(_handleRetryEvent);
+  }
 
   /// Default TTL applied to cached items from remote fetches (5 minutes).
   static const defaultCacheTtl = Duration(minutes: 5);
@@ -157,20 +56,16 @@ class GameRepository extends Repository<VideoGame> with ChangeNotifier {
       onDataChanged: () => repo._notify(),
     );
 
-    final writesPersistence = HiveOperationsPersistence<VideoGame>(
-      name: 'arcade_vault_write_retries',
-      hiveInit: hiveInit,
-      bindings: bindings,
-      maxWait: const Duration(seconds: 8),
-    );
-
-    final retryPolicy = ObservableRetryPolicy(
+    final retryPolicy = DefaultRetryPolicy<VideoGame>(
       maxRetries: 3,
       maxWait: const Duration(seconds: 8),
       readsPersistence: InMemoryOperationPersistence<VideoGame>(),
-      writesPersistence: writesPersistence,
-      logStore: logStore,
-      onRetryStateChanged: () => repo._notify(),
+      writesPersistence: HiveOperationsPersistence<VideoGame>(
+        name: 'arcade_vault_write_retries',
+        hiveInit: hiveInit,
+        bindings: bindings,
+        maxWait: const Duration(seconds: 8),
+      ),
     );
 
     final sourceList = SourceList<VideoGame>(
@@ -196,13 +91,73 @@ class GameRepository extends Repository<VideoGame> with ChangeNotifier {
   final SearchableHiveSource hiveSource;
   final SimulatedServerSource serverSource;
   final ToggleableConnectivityService connectivityService;
-  final ObservableRetryPolicy retryPolicy;
+  final DefaultRetryPolicy<VideoGame> retryPolicy;
   final OperationLogStore logStore;
+  late final StreamSubscription<RetryEvent<VideoGame>> _retryEventSub;
 
   Map<String, CacheTtlEntry> get memoryTtlEntries => memorySource.ttlEntries;
   Map<String, CacheTtlEntry> get hiveTtlEntries => hiveSource.ttlEntries;
 
   void _notify() {
+    notifyListeners();
+  }
+
+  static String _describeOp(Operation<VideoGame> op) => switch (op) {
+    ReadOperation<VideoGame>(:final itemId) => 'getById($itemId)',
+    ReadListOperation<VideoGame>() => 'getItems()',
+    ReadByIdsOperation<VideoGame>(:final itemIds) =>
+      'getByIds(${itemIds.length} ids)',
+    WriteOperation<VideoGame>(:final item) => 'setItem("${item.title}")',
+    WriteListOperation<VideoGame>(:final items) =>
+      'setItems(${items.length} items)',
+    DeleteOperation<VideoGame>(:final itemId) => 'deleteItem($itemId)',
+    DeleteListOperation<VideoGame>() => 'deleteItems()',
+    SendMessageOperation<VideoGame>() => 'sendMessage()',
+    WatchOperation<VideoGame>(:final itemId) => 'watch($itemId)',
+    WatchListOperation<VideoGame>() => 'watchList()',
+    WatchByIdsOperation<VideoGame>(:final itemIds) =>
+      'watchByIds(${itemIds.length} ids)',
+  };
+
+  void _handleRetryEvent(RetryEvent<VideoGame> event) {
+    switch (event) {
+      case RetryQueuedEvent<VideoGame>(:final operation, :final reason):
+        final persistenceLabel = operation.isRead
+            ? 'InMemory'
+            : 'Hive (durable)';
+        final mode = reason == FailureReason.connectivity
+            ? 'saved for reconnect'
+            : 'scheduled with exponential backoff';
+        logStore.log(
+          LogCategory.retry,
+          'Queued ${_describeOp(operation)} [$persistenceLabel] — $mode',
+          detail: 'reason=${reason.name}, attempt=#${operation.attemptNumber}',
+        );
+      case RetryReconnectingEvent<VideoGame>(:final operations):
+        logStore.log(
+          LogCategory.retry,
+          'Connectivity restored! Replaying ${operations.length} queued '
+          'operation${operations.length == 1 ? '' : 's'} in chronological order',
+          detail: operations.map(_describeOp).join(', '),
+        );
+      case RetryTriggeredEvent<VideoGame>(:final operation):
+        logStore.log(
+          LogCategory.retry,
+          'Backoff timer fired — retrying ${_describeOp(operation)} '
+          '(attempt #${operation.attemptNumber})',
+        );
+      case RetryCompletedEvent<VideoGame>(:final operation):
+        logStore.log(
+          LogCategory.retry,
+          'Completed & cleared retry for ${_describeOp(operation)}',
+          detail: 'Removed from durable retry persistence via markComplete()',
+        );
+      case RetryClearedEvent<VideoGame>():
+        logStore.log(
+          LogCategory.retry,
+          'Cleared all pending retries',
+        );
+    }
     notifyListeners();
   }
 
@@ -216,15 +171,8 @@ class GameRepository extends Repository<VideoGame> with ChangeNotifier {
   /// database (L3), and any pending retries, then re-seeds the initial
   /// fixtures.
   Future<void> resetAllData() async {
-    for (final op in retryPolicy.pendingOperations) {
-      await retryPolicy.markComplete(op);
-    }
-    final savedWrites = await retryPolicy.writesPersistence
-        .getSavedOperations();
-    for (final op in savedWrites) {
-      await retryPolicy.writesPersistence.markComplete(op);
-    }
     await Future.wait([
+      retryPolicy.clear(),
       memorySource.clear(),
       hiveSource.clear(),
       serverSource.clear(),
@@ -264,8 +212,12 @@ class GameRepository extends Repository<VideoGame> with ChangeNotifier {
       ),
     );
     if (result case ReadListSuccess<VideoGame>(:final items)) {
-      return items.toList()
+      final sorted = items.toList()
         ..sort((a, b) => (a.id ?? '').compareTo(b.id ?? ''));
+      await hiveSource.syncPersistedExpiries(
+        sorted.map((g) => g.id).whereType<String>(),
+      );
+      return sorted;
     }
     return const [];
   }
@@ -293,7 +245,10 @@ class GameRepository extends Repository<VideoGame> with ChangeNotifier {
   }
 
   Future<void> clearAllLocalCaches() async {
-    await clear();
+    await Future.wait([
+      memorySource.clear(),
+      hiveSource.clear(),
+    ]);
     logStore.log(
       LogCategory.source,
       'Cleared ALL local caches (L1 Memory + L2 Hive)',
@@ -404,16 +359,7 @@ class GameRepository extends Repository<VideoGame> with ChangeNotifier {
       LogCategory.operation,
       'Repository.deleteItem("$id")',
     );
-    await ready;
-    final result = await sourceList.deleteItem(
-      DeleteOperation<VideoGame>(
-        operationId: generateOperationId(),
-        itemId: id,
-        details: RequestDetails.write(),
-        createdAt: getTime(),
-      ),
-    );
-    final deleted = result is DeleteSuccess<VideoGame>;
+    final deleted = await deleteItem(id);
     logStore.log(
       LogCategory.operation,
       deleted
@@ -426,8 +372,8 @@ class GameRepository extends Repository<VideoGame> with ChangeNotifier {
   }
 
   Future<void> disposeResources() async {
-    await sourceList.close();
-    await retryPolicy.close();
+    await _retryEventSub.cancel();
+    await close();
     connectivityService.dispose();
     super.dispose();
   }

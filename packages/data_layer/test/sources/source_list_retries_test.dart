@@ -41,6 +41,7 @@ void main() {
         retryPolicy.onRetryOperation,
       ).thenAnswer((_) => retryController.stream);
       when(() => retryPolicy.markComplete(any())).thenAnswer((_) async {});
+      when(retryPolicy.close).thenAnswer((_) async {});
 
       sourceList = SourceList<TestModel>(
         bindings: TestModel.bindings,
@@ -101,6 +102,7 @@ void main() {
         retryPolicy.onRetryOperation,
       ).thenAnswer((_) => retryController.stream);
       when(() => retryPolicy.markComplete(any())).thenAnswer((_) async {});
+      when(retryPolicy.close).thenAnswer((_) async {});
 
       sourceList = SourceList<TestModel>(
         bindings: TestModel.bindings,

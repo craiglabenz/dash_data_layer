@@ -36,9 +36,7 @@ class ToggleableConnectivityService extends ConnectivityService
   }
 
   @override
-  StreamSubscription<bool> listen(void Function(bool) fn) {
-    return _controller.stream.listen(fn);
-  }
+  Stream<bool> get onConnectivityChanged => _controller.stream;
 
   @override
   void dispose() {

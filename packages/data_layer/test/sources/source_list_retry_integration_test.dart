@@ -49,6 +49,7 @@ void main() {
       ).thenAnswer((_) => retryController.stream);
       when(() => retryPolicy.markComplete(any())).thenAnswer((_) async {});
       when(() => retryPolicy.shouldRetry(any(), any())).thenReturn(true);
+      when(retryPolicy.close).thenAnswer((_) async {});
       when(() => connectivityService.listen(any())).thenAnswer((invocation) {
         final callback =
             invocation.positionalArguments[0] as void Function(bool);

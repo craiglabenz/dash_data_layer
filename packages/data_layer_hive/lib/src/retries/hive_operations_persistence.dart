@@ -191,6 +191,21 @@ class HiveOperationsPersistence<T>
   }
 
   @override
+  Future<void> clear() async {
+    await ready;
+    for (final timer in _retryTimers) {
+      if (!timer.isCompleted) {
+        timer.cancel();
+      }
+    }
+    _retryTimers.clear();
+    await Future.wait([
+      _savedBox.clear(),
+      _scheduledBox.clear(),
+    ]);
+  }
+
+  @override
   Future<void> close() async {
     for (final timer in _retryTimers) {
       if (!timer.isCompleted) {

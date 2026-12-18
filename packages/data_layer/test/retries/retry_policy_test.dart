@@ -380,5 +380,47 @@ void main() {
       await readyFuture;
       expect(completed, isTrue);
     });
+
+    test(
+      'emits RetryEvents and tracks pendingOperations through lifecycle',
+      () async {
+      final events = <RetryEvent<TestModel>>[];
+      final sub = retryPolicy.events.listen(events.add);
+      addTearDown(sub.cancel);
+
+      final writeOp = WriteOperation<TestModel>(
+        operationId: 'w-evt',
+        item: const TestModel(id: '1'),
+        details: RequestDetails(),
+        createdAt: DateTime.now(),
+      );
+
+      when(() => writesPersistence.save(any())).thenAnswer((_) async {});
+      when(
+        () => writesPersistence.markComplete(any()),
+      ).thenAnswer((_) async {});
+      when(() => readsPersistence.clear()).thenAnswer((_) async {});
+      when(() => writesPersistence.clear()).thenAnswer((_) async {});
+
+      await retryPolicy.storeOperationForRetry(writeOp, .connectivity);
+      expect(retryPolicy.pendingOperations, [writeOp]);
+
+      await retryPolicy.markComplete(writeOp);
+      expect(retryPolicy.pendingOperations, isEmpty);
+
+      await retryPolicy.storeOperationForRetry(writeOp, .connectivity);
+      await retryPolicy.clear();
+      expect(retryPolicy.pendingOperations, isEmpty);
+
+      await Future<void>.delayed(Duration.zero);
+      expect(events, [
+        isA<RetryQueuedEvent<TestModel>>(),
+        isA<RetryCompletedEvent<TestModel>>(),
+        isA<RetryQueuedEvent<TestModel>>(),
+        isA<RetryClearedEvent<TestModel>>(),
+      ]);
+      verify(() => readsPersistence.clear()).called(1);
+      verify(() => writesPersistence.clear()).called(1);
+    });
   });
 }

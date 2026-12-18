@@ -110,6 +110,52 @@ void main() {
     );
   });
 
+  test(
+    'offline write is automatically replayed after page reload when app '
+    'starts online (without toggling connectivity)',
+    () async {
+      repository.connectivityService.setOnline(false);
+
+      final result = await repository.saveGame(
+        const VideoGame(
+          id: 'game-reload-retry',
+          title: 'Reload Auto-Retry Quest',
+          genre: GameGenre.rpg,
+          platform: GamePlatform.pc,
+          releaseYear: 2026,
+          rating: 95,
+          studio: 'Hive Retry Soft',
+        ),
+      );
+      expect(result, isNull);
+      expect(repository.retryPolicy.pendingOperations, hasLength(1));
+
+      // Simulate page reload: dispose old repo and create a fresh one (which
+      // starts online by default, without manually toggling connectivity).
+      await repository.disposeResources();
+      repository = GameRepository.create(
+        hiveInit: Future.value(),
+        logStore: logStore,
+      );
+      await repository.initializeAndSeed();
+
+      // Wait for automatic reconnect replay + simulated server latency.
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+
+      final serverGames = await repository.inspectServerDatabase();
+      expect(serverGames.any((g) => g.id == 'game-reload-retry'), isTrue);
+      expect(repository.retryPolicy.pendingOperations, isEmpty);
+      expect(
+        logStore.entries.any(
+          (e) =>
+              e.category == LogCategory.retry &&
+              e.title.contains('Completed & cleared retry'),
+        ),
+        isTrue,
+      );
+    },
+  );
+
   test('lowercase title contains search works across all 3 sources', () async {
     // Server search works immediately across all 24 seeded games.
     final serverMatches = await repository.serverSource.searchByTitle('MaRiO');
@@ -207,6 +253,11 @@ void main() {
       final afterReload = await repository.inspectServerDatabase();
       expect(afterReload, hasLength(25));
       expect(afterReload.any((g) => g.id == 'game-persisted'), isTrue);
+
+      // L2 Hive persisted item and its TTL entry survived the reload!
+      final hiveAfterReload = await repository.inspectHiveCache();
+      expect(hiveAfterReload, hasLength(1));
+      expect(repository.hiveTtlEntries['game-01']?.expiresAt, isNotNull);
 
       // Reset nukes L1, L2, and L3 and re-runs the 24 fixtures cleanly.
       await repository.resetAllData();

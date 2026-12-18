@@ -57,13 +57,7 @@ class ConnectivityPlusStream extends ConnectivityService {
   }
 
   @override
-  StreamSubscription<bool> listen(void Function(bool) fn) {
-    final sub = _controller.stream.listen(fn);
-    if (_isConnected != null) {
-      fn(_isConnected!);
-    }
-    return sub;
-  }
+  Stream<bool> get onConnectivityChanged => _controller.stream;
 
   @override
   Future<bool> get isConnected {

@@ -499,17 +499,28 @@ class SourceList<T> extends DataContract<T>
           return _getByIdExpiredFallback(operation, sourceResult);
       }
     }
+    // Non-local requests that hit a remote failure or offline state already
+    // returned via `_getByIdExpiredFallback` above; reaching here on a
+    // non-local request means the server authoritatively returned null, so we
+    // must not resurrect stale local data. Local-only requests never queried a
+    // remote source, so fall back to expired local data here if permitted.
+    if (operation.details.isLocal && _shouldAllowExpired(operation.details)) {
+      return _getByIdExpiredFallback(
+        operation,
+        ReadSuccess<T>(null, details: operation.details),
+      );
+    }
     return ReadSuccess<T>(null, details: operation.details);
   }
 
   Future<ReadResult<T>> _getByIdExpiredFallback(
     ReadOperation<T> operation,
-    ReadFailure<T> failure,
+    ReadResult<T> onMiss,
   ) async {
     // Respect the effective policy (per-request override or SourceList
-    // default); if expired fallback is disabled, surface the original failure.
+    // default); if expired fallback is disabled, surface the original result.
     if (!_shouldAllowExpired(operation.details)) {
-      return failure;
+      return onMiss;
     }
 
     // Build a local-only copy with `allowExpired: true` so LocalSource skips
@@ -522,7 +533,7 @@ class SourceList<T> extends DataContract<T>
     // skipped local sources on the first pass) in priority order until one
     // yields an expired item.
     for (final source in sources.whereType<LocalSource<T>>()) {
-      if (!source.supports(operation.type)) continue;
+      if (!source.supports(fallbackOp.type)) continue;
       final result = await source.getById(fallbackOp);
       if (result is ReadSuccess<T> && result.item != null) {
         // Restore the caller's original RequestDetails and flag `isStale: true`
@@ -535,10 +546,9 @@ class SourceList<T> extends DataContract<T>
       }
     }
 
-    // No expired copy existed either; return the original failure rather than
-    // ReadSuccess(null) so the caller knows the request failed offline/remotely
-    // instead of assuming the item does not exist.
-    return failure;
+    // No expired copy existed either; return the original failure or empty
+    // local miss result.
+    return onMiss;
   }
 
   @override
@@ -639,6 +649,21 @@ class SourceList<T> extends DataContract<T>
       }
     }
 
+    // Non-local requests already pursued `_getByIdsExpiredFallback` on remote
+    // failure/offline; reaching here on a non-local request means the server
+    // authoritatively confirmed `missingIds` do not exist. Local-only requests
+    // never queried a remote source, so fall back to expired local copies here.
+    if (operation.details.isLocal &&
+        missingIds.isNotEmpty &&
+        _shouldAllowExpired(operation.details)) {
+      return _getByIdsExpiredFallback(
+        operation,
+        items,
+        missingIds,
+        ReadListResult<T>.fromMap(items, operation.details, missingIds),
+      );
+    }
+
     return ReadListResult<T>.fromMap(items, operation.details, missingIds);
   }
 
@@ -646,10 +671,10 @@ class SourceList<T> extends DataContract<T>
     ReadByIdsOperation<T> operation,
     Map<String, T> freshItems,
     Set<String> missingIds,
-    ReadListFailure<T> failure,
+    ReadListResult<T> onMiss,
   ) async {
     if (!_shouldAllowExpired(operation.details)) {
-      return failure;
+      return onMiss;
     }
     final mergedItems = Map<String, T>.from(freshItems);
     var remainingMissing = Set<String>.from(missingIds);
@@ -675,7 +700,7 @@ class SourceList<T> extends DataContract<T>
     }
 
     if (!recoveredAny) {
-      return failure;
+      return onMiss;
     }
     return ReadListResult<T>.fromMap(
       mergedItems,
@@ -758,6 +783,17 @@ class SourceList<T> extends DataContract<T>
         }
       }
     }
+    // Non-local requests already pursued `_getItemsExpiredFallback` on remote
+    // failure/offline; reaching here on a non-local request means the server
+    // authoritatively returned an empty list, so we must not resurrect stale
+    // local data. Local-only requests never queried a remote source, so fall
+    // back to expired local data here if permitted.
+    if (operation.details.isLocal && _shouldAllowExpired(operation.details)) {
+      return _getItemsExpiredFallback(
+        operation,
+        ReadListResult<T>.fromList([], operation.details, {}, bindings.getId),
+      );
+    }
     return ReadListResult<T>.fromList(
       [],
       operation.details,
@@ -768,16 +804,26 @@ class SourceList<T> extends DataContract<T>
 
   Future<ReadListResult<T>> _getItemsExpiredFallback(
     ReadListOperation<T> operation,
-    ReadListFailure<T> failure,
+    ReadListResult<T> onMiss,
   ) async {
     if (!_shouldAllowExpired(operation.details)) {
-      return failure;
+      return onMiss;
     }
-    final fallbackOp = operation.copyWith(
-      details: operation.details.localCopy(allowExpired: true),
-    );
+    final fallbackDetails =
+        operation.details.requestType == RequestType.allLocal
+        ? RequestDetails(
+            allowExpired: true,
+            filter: operation.details.filter,
+            forceInsert: operation.details.forceInsert,
+            requestType: RequestType.allLocal,
+            pagination: operation.details.pagination,
+            shouldRetry: operation.details.shouldRetry,
+            ttl: operation.details.ttl,
+          )
+        : operation.details.localCopy(allowExpired: true);
+    final fallbackOp = operation.copyWith(details: fallbackDetails);
     for (final source in sources.whereType<LocalSource<T>>()) {
-      if (!source.supports(operation.type)) continue;
+      if (!source.supports(fallbackOp.type)) continue;
       final result = await source.getItems(fallbackOp);
       if (result is ReadListSuccess<T> && result.items.isNotEmpty) {
         return ReadListResult<T>.fromList(
@@ -789,7 +835,7 @@ class SourceList<T> extends DataContract<T>
         );
       }
     }
-    return failure;
+    return onMiss;
   }
 
   @override
@@ -1053,11 +1099,13 @@ class SourceList<T> extends DataContract<T>
     }
   }
 
-  /// Closes the [SourceList] and releases any resources it holds.
+  /// Closes the [SourceList] and releases any resources it holds, including
+  /// its [retryPolicy] if one was provided.
   Future<void> close() async {
     await Future.wait([
       _connectivitySub?.cancel() ?? Future<void>.value(),
       _retrySub?.cancel() ?? Future<void>.value(),
+      retryPolicy?.close() ?? Future<void>.value(),
     ]);
   }
 

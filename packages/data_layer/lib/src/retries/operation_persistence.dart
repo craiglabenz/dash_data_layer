@@ -42,6 +42,10 @@ abstract class OperationPersistence<T> {
   /// Removes [operation] from persistence after it has succeeded or been
   /// abandoned.
   Future<void> markComplete(Operation<T> operation);
+
+  /// Cancels any scheduled retry timers and removes all saved and scheduled
+  /// operations from persistence.
+  Future<void> clear();
 }
 
 /// Lightweight in-memory persistence engine for failed operations. This is
@@ -117,6 +121,18 @@ class InMemoryOperationPersistence<T> implements OperationPersistence<T> {
       (op) => op.operationId == operation.operationId,
     );
     _scheduledOperations.remove(operation.operationId);
+  }
+
+  @override
+  Future<void> clear() async {
+    for (final timer in _retryTimers) {
+      if (!timer.isCompleted) {
+        timer.cancel();
+      }
+    }
+    _retryTimers.clear();
+    _savedOperations.clear();
+    _scheduledOperations.clear();
   }
 
   @override

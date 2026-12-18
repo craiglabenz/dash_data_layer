@@ -1,8 +1,42 @@
 import 'dart:async';
 
 import 'package:data_layer/data_layer.dart';
+import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:logging/logging.dart';
-import 'package:meta/meta.dart';
+
+part 'retry_policy.freezed.dart';
+
+/// Lifecycle events emitted by a [RetryPolicy] so UIs and loggers can observe
+/// offline queuing, reconnect replays, backoff triggers, and completions
+/// without subclassing the policy.
+@Freezed()
+sealed class RetryEvent<T> with _$RetryEvent<T> {
+  /// Emitted when a failed [operation] is queued for retry due to [reason].
+  const factory RetryEvent.queued(
+    Operation<T> operation,
+    FailureReason reason,
+  ) = RetryQueuedEvent<T>;
+
+  /// Emitted when connectivity is restored and [operations] are about to be
+  /// replayed.
+  const factory RetryEvent.reconnecting(
+    List<Operation<T>> operations,
+  ) = RetryReconnectingEvent<T>;
+
+  /// Emitted when a scheduled backoff timer fires for [operation].
+  const factory RetryEvent.triggered(
+    Operation<T> operation,
+  ) = RetryTriggeredEvent<T>;
+
+  /// Emitted when a retried [operation] succeeds or is abandoned and removed
+  /// from persistence.
+  const factory RetryEvent.completed(
+    Operation<T> operation,
+  ) = RetryCompletedEvent<T>;
+
+  /// Emitted when all pending retries are cleared via [RetryPolicy.clear].
+  const factory RetryEvent.cleared() = RetryClearedEvent<T>;
+}
 
 /// {@template RetryPolicy}
 /// Policy for handling retries of failed requests.
@@ -58,6 +92,17 @@ abstract class RetryPolicy<T> {
   /// Notifies the policy that a retried [operation] has completed (either
   /// succeeded or been abandoned) so it can be removed from durable storage.
   Future<void> markComplete(Operation<T> operation);
+
+  /// Cancels any scheduled retry timers and removes all queued operations from
+  /// persistence (for example, on user logout or full reset).
+  Future<void> clear();
+
+  /// Broadcast stream of [RetryEvent]s for observing retry lifecycle
+  /// transitions in UIs or loggers without subclassing [RetryPolicy].
+  Stream<RetryEvent<T>> get events => const Stream.empty();
+
+  /// Snapshot of operations currently known to be pending retry.
+  List<Operation<T>> get pendingOperations => const [];
 }
 
 /// {@macro RetryPolicy}
@@ -93,13 +138,32 @@ class DefaultRetryPolicy<T> extends RetryPolicy<T> {
   final StreamController<Operation<T>> _retryController =
       StreamController<Operation<T>>.broadcast();
 
+  final StreamController<RetryEvent<T>> _eventController =
+      StreamController<RetryEvent<T>>.broadcast();
+
+  final _pendingById = <String, Operation<T>>{};
+
   @override
   Stream<Operation<T>> onRetryOperation() => _retryController.stream;
 
+  @override
+  Stream<RetryEvent<T>> get events => _eventController.stream;
+
+  @override
+  List<Operation<T>> get pendingOperations =>
+      List.unmodifiable(_pendingById.values);
+
   /// Continues the bucket brigade of passing [Operation]s up to the
   /// [SourceList].
-  void _retryOperation(Operation<T> operation) =>
+  void _retryOperation(Operation<T> operation) {
+    _pendingById[operation.operationId] = operation;
+    if (!_eventController.isClosed) {
+      _eventController.add(RetryTriggeredEvent<T>(operation));
+    }
+    if (!_retryController.isClosed) {
       _retryController.add(operation);
+    }
+  }
 
   /// Flavor of persistence used to store failed read operations.
   ///
@@ -115,10 +179,17 @@ class DefaultRetryPolicy<T> extends RetryPolicy<T> {
 
   @override
   Future<List<Operation<T>>> onReconnected() async {
-    return [
+    final ops = [
       ...await readsPersistence.getSavedOperations(),
       ...await writesPersistence.getSavedOperations(),
     ];
+    for (final op in ops) {
+      _pendingById[op.operationId] = op;
+    }
+    if (ops.isNotEmpty && !_eventController.isClosed) {
+      _eventController.add(RetryReconnectingEvent<T>(ops));
+    }
+    return ops;
   }
 
   @override
@@ -128,13 +199,21 @@ class DefaultRetryPolicy<T> extends RetryPolicy<T> {
   ) async {
     switch (reason) {
       case .connectivity:
+        _pendingById[operation.operationId] = operation;
         await (operation.isRead
             ? readsPersistence.save(operation)
             : writesPersistence.save(operation));
+        if (!_eventController.isClosed) {
+          _eventController.add(RetryQueuedEvent<T>(operation, reason));
+        }
       case .serverError:
+        _pendingById[operation.operationId] = operation;
         await (operation.isRead
             ? readsPersistence.schedule(operation, maxWait: maxWait)
             : writesPersistence.schedule(operation, maxWait: maxWait));
+        if (!_eventController.isClosed) {
+          _eventController.add(RetryQueuedEvent<T>(operation, reason));
+        }
       case .badRequest:
       // Do nothing
     }
@@ -163,9 +242,27 @@ class DefaultRetryPolicy<T> extends RetryPolicy<T> {
   ]);
 
   @override
-  Future<void> markComplete(Operation<T> operation) => operation.isRead
-      ? readsPersistence.markComplete(operation)
-      : writesPersistence.markComplete(operation);
+  Future<void> markComplete(Operation<T> operation) async {
+    final removed = _pendingById.remove(operation.operationId);
+    await (operation.isRead
+        ? readsPersistence.markComplete(operation)
+        : writesPersistence.markComplete(operation));
+    if (removed != null && !_eventController.isClosed) {
+      _eventController.add(RetryCompletedEvent<T>(operation));
+    }
+  }
+
+  @override
+  Future<void> clear() async {
+    _pendingById.clear();
+    await Future.wait([
+      readsPersistence.clear(),
+      writesPersistence.clear(),
+    ]);
+    if (!_eventController.isClosed) {
+      _eventController.add(RetryClearedEvent<T>());
+    }
+  }
 
   @override
   Future<void> close() async {
@@ -174,6 +271,8 @@ class DefaultRetryPolicy<T> extends RetryPolicy<T> {
       writesPersistence.close(),
       _readsSub?.cancel() ?? Future<void>.value(),
       _writesSub?.cancel() ?? Future<void>.value(),
+      _retryController.close(),
+      _eventController.close(),
     ]);
   }
 }

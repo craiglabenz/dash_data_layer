@@ -230,9 +230,13 @@ class Repository<T> with ReadinessMixin<void> {
   }
 
   /// Removes the item associated with the given [id] from persistence.
-  Future<void> deleteItem(String id, {RequestDetails? details}) async {
+  ///
+  /// Returns `true` if the deletion succeeded, or `false` if it failed (for
+  /// example, offline or server error, in which case it may be queued for
+  /// retry according to the configured [RetryPolicy]).
+  Future<bool> deleteItem(String id, {RequestDetails? details}) async {
     await ready;
-    await sourceList.deleteItem(
+    final result = await sourceList.deleteItem(
       DeleteOperation<T>(
         operationId: generateOperationId(),
         itemId: id,
@@ -240,18 +244,34 @@ class Repository<T> with ReadinessMixin<void> {
         createdAt: getTime(),
       ),
     );
+    switch (result) {
+      case DeleteSuccess<T>():
+        return true;
+      case DeleteFailure<T>():
+        _log.info('Failed to delete $T with Id $id :: ${result.message}');
+        return false;
+    }
   }
 
   /// Removes all items matching the given request [details] from persistence.
-  Future<void> deleteItems({RequestDetails? details}) async {
+  ///
+  /// Returns `true` if the deletion succeeded, or `false` if it failed.
+  Future<bool> deleteItems({RequestDetails? details}) async {
     await ready;
-    await sourceList.deleteItems(
+    final result = await sourceList.deleteItems(
       DeleteListOperation<T>(
         operationId: generateOperationId(),
         details: details ?? RequestDetails.delete(),
         createdAt: getTime(),
       ),
     );
+    switch (result) {
+      case DeleteSuccess<T>():
+        return true;
+      case DeleteFailure<T>():
+        _log.info('Failed to delete $T items :: ${result.message}');
+        return false;
+    }
   }
 
   /// Clears all local data. Does not delete anything from any remote sources.
@@ -266,9 +286,10 @@ class Repository<T> with ReadinessMixin<void> {
     await sourceList.clearForRequest(details);
   }
 
-  /// Releases any open resources like stream subscriptions.
+  /// Releases any open resources like stream subscriptions and any configured
+  /// [RetryPolicy].
   @mustCallSuper
-  void close() {}
+  Future<void> close() => sourceList.close();
 
   @override
   @mustCallSuper

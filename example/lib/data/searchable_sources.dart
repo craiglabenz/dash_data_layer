@@ -7,12 +7,29 @@ class CacheTtlEntry {
   const CacheTtlEntry({
     required this.cachedAt,
     required this.ttl,
-  });
+    DateTime? expiresAt,
+  }) : _explicitExpiresAt = expiresAt;
+
+  /// Reconstructs a [CacheTtlEntry] from a persisted [expiresAt] timestamp
+  /// stored in Hive's `*_items_expiry` box.
+  factory CacheTtlEntry.fromPersistedExpiry({
+    required DateTime expiresAt,
+    Duration? defaultTtl,
+  }) {
+    final effectiveTtl = defaultTtl ?? const Duration(minutes: 5);
+    return CacheTtlEntry(
+      cachedAt: expiresAt.subtract(effectiveTtl),
+      ttl: effectiveTtl,
+      expiresAt: expiresAt,
+    );
+  }
 
   final DateTime cachedAt;
   final Duration? ttl;
+  final DateTime? _explicitExpiresAt;
 
-  DateTime? get expiresAt => ttl == null ? null : cachedAt.add(ttl!);
+  DateTime? get expiresAt =>
+      _explicitExpiresAt ?? (ttl == null ? null : cachedAt.add(ttl!));
 
   Duration? remainingAt(DateTime now) {
     final exp = expiresAt;
@@ -151,18 +168,36 @@ class SearchableMemorySource extends LocalMemorySource<VideoGame>
 
 class SearchableHiveSource extends LocalSource<VideoGame>
     with TitleSearchableSource {
-  SearchableHiveSource({
+  factory SearchableHiveSource({
+    required Bindings<VideoGame> bindings,
+    required Future<void> hiveInit,
+    required String boxName,
+    Duration? ttl,
+  }) {
+    final itemsExpiryCache = HiveCache<DateTime>(
+      '${boxName}_items_expiry',
+      hiveInit,
+    );
+    return SearchableHiveSource.withCustomExpiry(
+      bindings: bindings,
+      hiveInit: hiveInit,
+      boxName: boxName,
+      itemsExpiryCache: itemsExpiryCache,
+      ttl: ttl,
+    );
+  }
+
+  SearchableHiveSource.withCustomExpiry({
     required super.bindings,
     required Future<void> hiveInit,
     required String boxName,
+    required HiveCache<DateTime> itemsExpiryCache,
     super.ttl,
-  }) : super(
+  }) : _itemsExpiryCache = itemsExpiryCache,
+       super(
          itemsCache: ExpiringCache<VideoGame>(
            cache: HiveCache<VideoGame>(boxName, hiveInit),
-           cacheExpiryTimes: HiveCache<DateTime>(
-             '${boxName}_items_expiry',
-             hiveInit,
-           ),
+           cacheExpiryTimes: itemsExpiryCache,
          ),
          requestCache: ExpiringCache<Set<String>>(
            cache: HiveCache<Set<String>>('${boxName}_requests', hiveInit),
@@ -176,4 +211,25 @@ class SearchableHiveSource extends LocalSource<VideoGame>
            hiveInit,
          ),
        );
+
+  final HiveCache<DateTime> _itemsExpiryCache;
+
+  /// Hydrates [_ttlEntries] from Hive's persisted `*_items_expiry` box so L2
+  /// Hive displays accurate live TTL countdowns even after a page reload.
+  Future<void> syncPersistedExpiries(Iterable<String> presentItemIds) async {
+    final persisted = await _itemsExpiryCache.readAll();
+    final now = DateTime.now();
+    for (final id in presentItemIds) {
+      if (_ttlEntries.containsKey(id)) continue;
+      final expiresAt = persisted[id];
+      if (expiresAt != null) {
+        _ttlEntries[id] = CacheTtlEntry.fromPersistedExpiry(
+          expiresAt: expiresAt.toLocal(),
+          defaultTtl: ttl,
+        );
+      } else {
+        _ttlEntries[id] = CacheTtlEntry(cachedAt: now, ttl: null);
+      }
+    }
+  }
 }

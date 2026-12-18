@@ -1069,6 +1069,89 @@ void main() {
         expect(success.isStale, isFalse);
       },
     );
+
+    test(
+      'return expired items with isStale=true for RequestType.local and '
+      'RequestType.allLocal when allowExpired is true',
+      () async {
+        var clock = DateTime(2026);
+        final localMemory = LocalMemorySource<TestModel>(
+          bindings: TestModel.bindings,
+          now: () => clock,
+        );
+        final sl = SourceList<TestModel>(
+          bindings: TestModel.bindings,
+          sources: [localMemory],
+          getTime: () => clock,
+        );
+
+        // Seed fred locally with a 1-second TTL, then advance the clock past
+        // expiry.
+        await sl.setItems(
+          gwlo(
+            [fred],
+            RequestDetails(
+              requestType: .local,
+              ttl: const Duration(seconds: 1),
+            ),
+          ),
+        );
+        clock = clock.add(const Duration(seconds: 5));
+
+        // With allowExpired: false, .local and .allLocal return empty/null.
+        expect(
+          (await sl.getById(
+            gro(fred.id!, RequestDetails(requestType: .local)),
+          )).getOrRaise().item,
+          isNull,
+        );
+        expect(
+          (await sl.getItems(
+            grlo(RequestDetails(requestType: .local)),
+          )).getOrRaise().items,
+          isEmpty,
+        );
+        expect(
+          (await sl.getItems(
+            grlo(RequestDetails(requestType: .allLocal)),
+          )).getOrRaise().items,
+          isEmpty,
+        );
+
+        // With allowExpired: true, .local and .allLocal return the expired
+        // local record tagged isStale=true.
+        final byId = (await sl.getById(
+          gro(
+            fred.id!,
+            RequestDetails(requestType: .local, allowExpired: true),
+          ),
+        )).getOrRaise();
+        expect(byId.item, equals(fred));
+        expect(byId.isStale, isTrue);
+
+        final byIds = (await sl.getByIds(
+          grido(
+            {fred.id!, flintstone.id!},
+            RequestDetails(requestType: .local, allowExpired: true),
+          ),
+        )).getOrRaise();
+        expect(byIds.items, equals([fred]));
+        expect(byIds.missingItemIds, equals({flintstone.id!}));
+        expect(byIds.isStale, isTrue);
+
+        final listLocal = (await sl.getItems(
+          grlo(RequestDetails(requestType: .local, allowExpired: true)),
+        )).getOrRaise();
+        expect(listLocal.items, equals([fred]));
+        expect(listLocal.isStale, isTrue);
+
+        final listAllLocal = (await sl.getItems(
+          grlo(RequestDetails(requestType: .allLocal, allowExpired: true)),
+        )).getOrRaise();
+        expect(listAllLocal.items, equals([fred]));
+        expect(listAllLocal.isStale, isTrue);
+      },
+    );
   });
 }
 
