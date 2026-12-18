@@ -449,5 +449,30 @@ void main() {
         expect(source, isNot(isA<MessageWriteMixin<TestModel>>()));
       },
     );
+
+    test('honors default ttl passed to HiveSource constructor', () async {
+      final now = DateTime.utc(2026);
+      const defaultTtl = Duration(minutes: 5);
+      final ttlSource = HiveSource<TestModel>(
+        bindings: TestModel.bindings,
+        boxName: 'test_box',
+        hiveInit: Future.value(),
+        hive: mockHive,
+        ttl: defaultTtl,
+        now: () => now,
+      );
+
+      const item = TestModel(id: 'ttl-1', msg: 'hello');
+      when(() => mockItemsBox.put('ttl-1', item)).thenAnswer((_) async {});
+      when(
+        () => mockItemsExpiryBox.put('ttl-1', now.add(defaultTtl)),
+      ).thenAnswer((_) async {});
+
+      final result = await ttlSource.setItem(gwo(item, details));
+      expect(result, isSuccess);
+      verify(
+        () => mockItemsExpiryBox.put('ttl-1', now.add(defaultTtl)),
+      ).called(1);
+    });
   });
 }

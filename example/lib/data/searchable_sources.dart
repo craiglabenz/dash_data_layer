@@ -157,56 +157,22 @@ mixin TitleSearchableSource on LocalSource<VideoGame> {
   }
 }
 
-class SearchableHiveSource extends LocalSource<VideoGame>
+class SearchableHiveSource extends HiveSource<VideoGame>
     with TitleSearchableSource {
-  factory SearchableHiveSource({
-    required Bindings<VideoGame> bindings,
-    required Future<void> hiveInit,
-    required String boxName,
-    Duration? ttl,
-  }) {
-    final itemsExpiryCache = HiveCache<DateTime>(
-      '${boxName}_items_expiry',
-      hiveInit,
-    );
-    return SearchableHiveSource.withCustomExpiry(
-      bindings: bindings,
-      hiveInit: hiveInit,
-      boxName: boxName,
-      itemsExpiryCache: itemsExpiryCache,
-      ttl: ttl,
-    );
-  }
-
-  SearchableHiveSource.withCustomExpiry({
+  SearchableHiveSource({
     required super.bindings,
-    required Future<void> hiveInit,
-    required String boxName,
-    required HiveCache<DateTime> itemsExpiryCache,
+    required super.hiveInit,
+    required super.boxName,
     super.ttl,
-  }) : _itemsExpiryCache = itemsExpiryCache,
-       super(
-         itemsCache: ExpiringCache<VideoGame>(
-           cache: HiveCache<VideoGame>(boxName, hiveInit),
-           cacheExpiryTimes: itemsExpiryCache,
-         ),
-         requestCache: ExpiringCache<Set<String>>(
-           cache: HiveCache<Set<String>>('${boxName}_requests', hiveInit),
-           cacheExpiryTimes: HiveCache<DateTime>(
-             '${boxName}_requests_expiry',
-             hiveInit,
-           ),
-         ),
-         paginatedRequestCache: HiveCache<Set<String>>(
-           '${boxName}_paginated_requests',
-           hiveInit,
-         ),
+  }) : _itemsExpiryCache = HiveCache<DateTime>(
+         '${boxName}_items_expiry',
+         hiveInit,
        );
 
   final HiveCache<DateTime> _itemsExpiryCache;
 
-  /// Hydrates [_ttlEntries] from Hive's persisted `*_items_expiry` box so L2
-  /// Hive displays accurate live TTL countdowns even after a page reload.
+  /// Hydrates [_ttlEntries] from Hive's persisted `*_items_expiry` box so
+  /// Local Hive displays accurate live TTL countdowns even after a page reload.
   Future<void> syncPersistedExpiries(Iterable<String> presentItemIds) async {
     final persisted = await _itemsExpiryCache.readAll();
     final now = DateTime.now();

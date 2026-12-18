@@ -17,52 +17,46 @@ abstract class HiveInitializer with ReadinessMixin<void> {
 /// {@endtemplate}
 class HiveSource<T> extends LocalSource<T> {
   /// {@macro HiveSource}
-  factory HiveSource({
-    required Bindings<T> bindings,
+  HiveSource({
+    required super.bindings,
     required String boxName,
     required Future<void> hiveInit,
     HiveInterface? hive,
-  }) {
-    return HiveSource._(
-      itemsCache: ExpiringCache<T>(
-        cache: HiveCache<T>(
-          boxName,
-          hiveInit,
-          hive: hive,
-        ),
-        cacheExpiryTimes: HiveCache<DateTime>(
-          '${boxName}_items_expiry',
-          hiveInit,
-          hive: hive,
-        ),
-      ),
-      requestCache: ExpiringCache<Set<String>>(
-        cache: HiveCache<Set<String>>(
-          '${boxName}_requests',
-          hiveInit,
-          hive: hive,
-        ),
-        cacheExpiryTimes: HiveCache<DateTime>(
-          '${boxName}_requests_expiry',
-          hiveInit,
-          hive: hive,
-        ),
-      ),
-      paginatedRequestCache: HiveCache<Set<String>>(
-        '${boxName}_paginated_requests',
-        hiveInit,
-        hive: hive,
-      ),
-      bindings: bindings,
-    );
-  }
-
-  HiveSource._({
-    required super.itemsCache,
-    required super.requestCache,
-    required super.paginatedRequestCache,
-    required super.bindings,
-  });
+    super.ttl,
+    DateTime Function()? now,
+  }) : super(
+         itemsCache: ExpiringCache<T>(
+           cache: HiveCache<T>(
+             boxName,
+             hiveInit,
+             hive: hive,
+           ),
+           cacheExpiryTimes: HiveCache<DateTime>(
+             '${boxName}_items_expiry',
+             hiveInit,
+             hive: hive,
+           ),
+           now: now,
+         ),
+         requestCache: ExpiringCache<Set<String>>(
+           cache: HiveCache<Set<String>>(
+             '${boxName}_requests',
+             hiveInit,
+             hive: hive,
+           ),
+           cacheExpiryTimes: HiveCache<DateTime>(
+             '${boxName}_requests_expiry',
+             hiveInit,
+             hive: hive,
+           ),
+           now: now,
+         ),
+         paginatedRequestCache: HiveCache<Set<String>>(
+           '${boxName}_paginated_requests',
+           hiveInit,
+           hive: hive,
+         ),
+       );
 }
 
 /// {@template HiveCache}
