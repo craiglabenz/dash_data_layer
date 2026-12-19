@@ -1,8 +1,14 @@
 # Changelog
 
-## 0.0.10
+## 0.1.0
 
-- Allows Repositories to optionally return stale data when offline through `allowExpiredByDefault` and `RequestDetails.allowExpired`.
+- **Breaking:** Refactored `ConnectivityService` to a Template Method (`onConnectivityChanged` broadcast stream + concrete `listen()` handling initial `isConnected` emission and deduplication).
+- **Breaking:** Replaced destructive `OperationPersistence.getSavedOperations()` with non-destructive `getOperations({bool saved = true, bool scheduled = true})`, `markComplete(op)`, and `clear()`.
+- **Breaking:** Changed `Repository.deleteItem` and `Repository.deleteItems` to return `Future<bool>`.
+- Added `Repository.getByIdAllowExpired`, `getByIdsAllowExpired`, and `getItemsAllowExpired` returning `isStale` metadata, plus `allowExpiredByDefault` and `RequestDetails.allowExpired` for stale-while-offline reads.
+- Added `LocalFilter<T>` for opt-in client-side filtering on `RequestType.allLocal` requests.
+- Added `RequestDetails.copyWith` (with explicit `null` support for nullable fields).
+- Added `DefaultRetryPolicy.events` (`RetryEvent<T>` Freezed union) and `pendingOperations` for retry observability, and wired `Repository.close()` to tear down `SourceList` and `RetryPolicy`.
 
 ## 0.0.9+1
 

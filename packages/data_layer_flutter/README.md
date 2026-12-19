@@ -19,8 +19,8 @@ Add the following to your `pubspec.yaml`:
 ```yaml
 dependencies:
   connectivity_plus: latest
-  data_layer: ^0.0.6
-  data_layer_flutter: ^0.0.2
+  data_layer: ^0.1.0
+  data_layer_flutter: ^0.1.0
 ```
 
 ## Creating a SourceList with Connectivity awareness

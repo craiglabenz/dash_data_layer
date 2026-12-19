@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0
+
+- Updated `data_layer` dependency to `^0.1.0`.
+
 ## 0.0.5+1
 
 - Renames `skills/` directories and `SKILL.md` names to include the package prefix for `pkg:skills` (`skills get`) downloading.

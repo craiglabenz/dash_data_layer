@@ -18,8 +18,8 @@ description: Flutter connectivity integration for data_layer retry policies via 
 ```yaml
 dependencies:
   connectivity_plus: ^6.1.0
-  data_layer: ^0.0.10
-  data_layer_flutter: ^0.0.3
+  data_layer: ^0.1.0
+  data_layer_flutter: ^0.1.0
 ```
 
 ## Wiring Connectivity into `SourceList`

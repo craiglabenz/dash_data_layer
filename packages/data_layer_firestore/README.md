@@ -29,8 +29,8 @@ Add the following to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  data_layer: ^0.0.7
-  data_layer_firestore: ^0.0.2
+  data_layer: ^0.1.0
+  data_layer_firestore: ^0.1.0
 ```
 
 ## Creating a FirestoreSource

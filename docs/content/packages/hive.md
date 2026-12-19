@@ -17,8 +17,8 @@ description: Durable local caching with HiveSource and crash-safe write retry qu
 
 ```yaml
 dependencies:
-  data_layer: ^0.0.10
-  data_layer_hive: ^0.0.5+2
+  data_layer: ^0.1.0
+  data_layer_hive: ^0.1.0
   hive_ce: ^2.15.1
 ```
 

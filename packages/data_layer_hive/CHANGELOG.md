@@ -1,8 +1,11 @@
 # Changelog
 
-## 0.0.5+2
+## 0.1.0
 
-- Adds tests for pkg:data_layer new stale-while-offline fallback and thus updates `data_layer` dependency to `^0.0.10`.
+- **Breaking:** Updated `data_layer` dependency to `^0.1.0`.
+- **Breaking:** Switched `HiveOperationsPersistence` to `Box<String>` JSON serialization for reliable nested map deserialization across app restarts, and replaced `getSavedOperations()` with `getOperations()`, `markComplete()`, and `clear()`.
+- Added `ttl` and `now` parameters to the `HiveSource` constructor.
+- Added real-Hive restart persistence tests and stale-while-offline fallback tests.
 
 ## 0.0.5+1
 

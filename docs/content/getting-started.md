@@ -11,13 +11,13 @@ Add `data_layer` (and any optional companion packages) to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  data_layer: ^0.0.10
+  data_layer: ^0.1.0
 
   # Optional: persist caches and queued writes across restarts using Hive
-  data_layer_hive: ^0.0.5+2
+  data_layer_hive: ^0.1.0
 
   # Optional: wire Flutter connectivity into retry policies
-  data_layer_flutter: ^0.0.3
+  data_layer_flutter: ^0.1.0
 ```
 
 ## Data Layer Principles

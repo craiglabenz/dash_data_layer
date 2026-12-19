@@ -40,13 +40,13 @@ Naive approaches—like always loading data from the server every time you need 
 
 ```yaml
 dependencies:
-  data_layer: ^0.0.10
+  data_layer: ^0.1.0
 
   # Optional: durable on-device caching & write retry persistence across restarts
-  data_layer_hive: ^0.0.5+2
+  data_layer_hive: ^0.1.0
 
   # Optional: Flutter connectivity awareness via connectivity_plus
-  data_layer_flutter: ^0.0.3
+  data_layer_flutter: ^0.1.0
 ```
 
 ## Explore the Ecosystem
