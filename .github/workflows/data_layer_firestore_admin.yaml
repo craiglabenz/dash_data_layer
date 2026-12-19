@@ -43,7 +43,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.pub-cache
-          key: ${{ runner.os }}-dart-pub-data_layer_firestore_admin-${{ hashFiles('packages/data_layer_firestore_admin/pubspec.yaml', 'packages/data_layer_firestore_admin/pubspec.lock', 'packages/data_layer/pubspec.yaml') }}
+          key: ${{ runner.os }}-dart-pub-data_layer_firestore_admin-${{ hashFiles('packages/data_layer_firestore_admin/pubspec.yaml', 'packages/data_layer/pubspec.yaml') }}
           restore-keys: |
             ${{ runner.os }}-dart-pub-data_layer_firestore_admin-
 
