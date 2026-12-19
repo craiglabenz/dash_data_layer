@@ -1,0 +1,56 @@
+name: docs_snippets
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/**'
+      - 'packages/**'
+      - '.github/workflows/docs_snippets.yaml'
+      - '!**/LICENSE'
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'packages/**'
+      - '.github/workflows/docs_snippets.yaml'
+      - '!**/LICENSE'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  analyze:
+    name: Analyze docs snippets & site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Cache pub dependencies
+        uses: actions/cache@v6
+        with:
+          path: ~/.pub-cache
+          key: ${{ runner.os }}-flutter-pub-docs-snippets-${{ hashFiles('docs/snippets/pubspec.yaml', 'docs/pubspec.yaml', 'packages/*/pubspec.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-flutter-pub-docs-snippets-
+
+      - name: Analyze docs snippets
+        working-directory: docs/snippets
+        run: |
+          flutter pub get
+          flutter analyze
+
+      - name: Analyze docs site
+        working-directory: docs
+        run: |
+          dart pub get
+          dart analyze

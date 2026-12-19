@@ -1,14 +1,14 @@
-name: deploy_example
+name: deploy_site
 
 on:
   push:
     branches: [main]
     paths:
+      - 'docs/**'
       - 'example/**'
       - 'packages/data_layer/**'
       - 'packages/data_layer_hive/**'
       - '.github/workflows/deploy_example.yaml'
-      - '!**/*.md'
       - '!**/LICENSE'
   workflow_dispatch:
 
@@ -23,11 +23,8 @@ concurrency:
 
 jobs:
   build:
-    name: Build & test example web app
+    name: Build docs site & /demo web app
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: example
     steps:
       - uses: actions/checkout@v7
 
@@ -40,26 +37,53 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.pub-cache
-          key: ${{ runner.os }}-flutter-pub-example-${{ hashFiles('example/pubspec.yaml', 'packages/data_layer/pubspec.yaml', 'packages/data_layer_hive/pubspec.yaml') }}
+          key: ${{ runner.os }}-flutter-pub-site-${{ hashFiles('docs/pubspec.yaml', 'example/pubspec.yaml', 'packages/data_layer/pubspec.yaml', 'packages/data_layer_hive/pubspec.yaml') }}
           restore-keys: |
-            ${{ runner.os }}-flutter-pub-example-
+            ${{ runner.os }}-flutter-pub-site-
 
-      - name: Install dependencies
-        run: flutter pub get
+      - name: Activate jaspr_cli
+        run: |
+          dart pub global activate jaspr_cli 0.24.0-beta.3
+          echo "$HOME/.pub-cache/bin" >> "$GITHUB_PATH"
 
-      - name: Run tests
-        run: flutter test
+      - name: Analyze docs snippets
+        working-directory: docs/snippets
+        run: |
+          flutter pub get
+          flutter analyze
+
+      - name: Build Jaspr static docs site
+        working-directory: docs
+        run: |
+          dart pub get
+          dart analyze
+          jaspr build
+
+      - name: Install example dependencies & run tests
+        working-directory: example
+        run: |
+          flutter pub get
+          flutter test
+
+      - name: Build example web app for /demo/
+        working-directory: example
+        run: flutter build web --release --wasm --base-href /demo/
+
+      - name: Assemble combined Pages site
+        run: |
+          rm -rf _site
+          mkdir -p _site/demo
+          cp -r docs/build/jaspr/. _site/
+          cp -r example/build/web/. _site/demo/
+          printf 'dashdatalayer.dev\n' > _site/CNAME
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
-      - name: Build web app
-        run: flutter build web --release --wasm --base-href /dash_data_layer/
-
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: example/build/web
+          path: _site
 
   deploy:
     name: Deploy to GitHub Pages
